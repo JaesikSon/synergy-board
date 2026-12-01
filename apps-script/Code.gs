@@ -17,6 +17,8 @@ const CFG = {
   REPORT_COLS: ['id', 'type', 'period', 'start', 'end', 'created', 'markdown'],
   DEFAULT_MODEL: 'claude-sonnet-5-5',
   GONGO_URL: 'https://jaesikson.github.io/gongo-board/data/notices.json',
+  GONGO_CATS: ['주상복합·복합', '공동주택', '민관합동 공모'],
+  GONGO_MIN_PYEONG: 1500,
   CATEGORY: { biz: '사업정보', policy: '시장·정책' },
   MAX_TEXT: 60000
 };
@@ -223,7 +225,7 @@ function makeReport_(type, base) {
   요약: ${(i.summary || []).join(' / ')}
   핵심: ${Object.entries(i.facts || {}).map(([k, v]) => k + '=' + v).join('; ')}
   원문: ${i.fileUrl || i.url || '-'}`).join('\n');
-  const g = gongo.map(x => `- [${x.org}] ${x.title} | ${x.sido || ''} | 게시 ${x.posted || '-'} | 마감 ${x.end || '-'} | ${x.url || ''}`).join('\n');
+  const g = gongo.map(x => `- [${x.org}] (${x.cat}) ${x.title} | ${x.sido || ''} | 대지 ${x.py} | 게시 ${x.posted || '-'} | 마감 ${x.end || '-'} | ${x.url || ''}`).join('\n');
 
   const prompt =
 `시너지협의체(코리아디앤아이·코리아자산운용·코리아신탁·BS한양·BS산업) ${name} 정보 보고서를 작성하세요.
@@ -235,7 +237,7 @@ function makeReport_(type, base) {
 ## 1. 핵심 요약 — 3~5개 불릿, 가장 중요한 것부터, 숫자·날짜 포함
 ## 2. 사업정보 — 공공택지 등 공급 정보. 표(구분 | 내용 | 일정 | 제공사)로 정리 후 필요 시 짧은 설명
 ## 3. 시장·정책 — 공급대책·세제대책·시장동향. 항목별 2~3줄, 우리 사업에 미치는 영향 한 줄
-## 4. 공공택지 공고 — 아래 공고보드 목록에서 신규·마감임박 중심으로 표(기관 | 공고명 | 지역 | 마감 | 원문). 원문은 [열기](링크) 형식
+## 4. 공공택지 공고 — 아래 공고보드 목록(주상복합·공동주택·민관합동 공모, 대지 1,500평 이상)에서 신규·마감임박 중심으로 표(기관 | 용지유형 | 공고명 | 지역 | 대지면적 | 마감 | 원문). 원문은 [열기](링크) 형식
 ## 5. 시사점 및 검토 제안 — 시너지협의체에서 검토할 만한 건 2~3개와 담당 제안(회사명)
 ${type !== 'daily' ? '## 6. 기간 중 흐름 — 주간/월간 반복 주제, 정책 변화 추이' : ''}
 
@@ -260,12 +262,19 @@ function gongoFor_(p, type) {
     const j = JSON.parse(UrlFetchApp.fetch(CFG.GONGO_URL, { muteHttpExceptions: true }).getContentText());
     const soon = new Date(p.end); soon.setDate(soon.getDate() + 7);
     const soonStr = fmt_(soon, 'yyyy-MM-dd');
-    return (j.items || []).filter(x => x.kind !== '결과').filter(x => {
+    const py = x => {
+      const plots = ((x.sum && x.sum.plots) || []).map(p => Number(p.area)).filter(n => n > 0);
+      const m2 = plots.length ? Math.max.apply(null, plots) : (Number(x.area) > 0 ? Number(x.area) : null);
+      return m2 == null ? null : m2 / 3.305785;
+    };
+    return (j.items || []).filter(x => x.kind !== '결과' && CFG.GONGO_CATS.indexOf(x.cat) >= 0)
+      .map(x => Object.assign({}, x, { _py: py(x) }))
+      .filter(x => x._py == null || x._py >= CFG.GONGO_MIN_PYEONG).filter(x => {
       const seen = String(x.first_seen || x.posted || '').slice(0, 10);
       const isNew = seen >= p.start && seen <= p.end;
       const closing = x.end && x.end >= p.end && x.end <= soonStr;
       return isNew || (type === 'daily' && closing);
-    }).map(x => ({ org: x.ot || x.src || x.org, title: x.title, sido: x.sido, posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
+    }).map(x => ({ org: x.ot || x.src || x.org, cat: x.cat, title: x.title, sido: x.sido, py: x._py == null ? '미확인' : Math.round(x._py) + '평', posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
   } catch (e) { return []; }
 }
 

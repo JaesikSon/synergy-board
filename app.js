@@ -237,12 +237,20 @@
     $("#gongo-link").href = CFG.GONGO_SITE;
     try {
       const j = await fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json());
-      gongo = (j.items || []).filter(i => i.kind !== "결과");
-      $("#gongo-meta").textContent = `공고보드 갱신: ${j.updated || "-"} · 공고 ${gongo.length}건`;
+      const all = (j.items || []).filter(i => i.kind !== "결과");
+      gongo = all.filter(i => (CFG.GONGO_CATS || []).includes(i.cat)).map(i => Object.assign({}, i, { _py: siteArea(i) }))
+        .filter(i => i._py == null || i._py >= (CFG.GONGO_MIN_PYEONG || 0));
+      $("#gongo-meta").textContent = `공고보드 갱신: ${j.updated || "-"} · ${(CFG.GONGO_CATS || []).join("·")} 중 대지면적 ${Number(CFG.GONGO_MIN_PYEONG || 0).toLocaleString()}평 이상 ${gongo.length}건 (전체 ${all.length}건)`;
       const sidos = [...new Set(gongo.map(i => i.sido).filter(Boolean))].sort();
       sidos.forEach(s => $("#g-sido").append(el("option", { value: s }, s)));
       renderGongo();
     } catch (e) { $("#gongo-meta").textContent = "공고보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요."; }
+  }
+  // 대지면적(평): 필지 목록이 있으면 가장 큰 필지, 없으면 공고 면적. 둘 다 없으면 null(면적 미확인)
+  function siteArea(i) {
+    const plots = ((i.sum && i.sum.plots) || []).map(p => Number(p.area)).filter(n => n > 0);
+    const m2 = plots.length ? Math.max(...plots) : (Number(i.area) > 0 ? Number(i.area) : null);
+    return m2 == null ? null : m2 / 3.305785;
   }
   function renderGongo() {
     const view = $("#g-view").value, sido = $("#g-sido").value;
@@ -254,11 +262,12 @@
     else list = list.filter(i => !i.end || i.end >= today);
     list.sort((a, b) => view === "new" ? String(b.first_seen || b.posted).localeCompare(String(a.first_seen || a.posted)) : String(a.end || "9").localeCompare(String(b.end || "9")));
     const tb = $("#gongo-table tbody"); tb.replaceChildren();
-    if (!list.length) { tb.append(el("tr", null, el("td", { colspan: "6", class: "c muted" }, "해당 공고가 없습니다."))); return; }
+    if (!list.length) { tb.append(el("tr", null, el("td", { colspan: "8", class: "c muted" }, "해당 공고가 없습니다."))); return; }
     list.forEach(i => {
       const u = safeUrl(i.url);
       tb.append(el("tr", null,
-        el("td", { class: "c" }, i.ot || i.src || ""), el("td", null, i.title || ""), el("td", { class: "c" }, i.sido || ""),
+        el("td", { class: "c" }, i.ot || i.src || ""), el("td", { class: "c" }, i.cat || ""), el("td", null, i.title || ""), el("td", { class: "c" }, i.sido || ""),
+        el("td", { class: "c" }, i._py == null ? el("span", { class: "muted" }, "미확인") : Math.round(i._py).toLocaleString()),
         el("td", { class: "c" }, i.posted || ""), el("td", { class: "c" }, i.end || "-"),
         el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : "")));
     });
