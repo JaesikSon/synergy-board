@@ -175,3 +175,4 @@ body.admin button.admin-only{display:inline-block!important}
 @media(max-width:600px){.daily-briefing{padding:14px}}
 .live-box{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-right:auto;margin-left:10px}
 .briefing-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.briefing-body.md{white-space:normal}.briefing-body.md h1{display:none}.briefing-body.md h2{font-size:16px;color:var(--navy);margin:18px 0 8px}.briefing-body.md h3{font-size:14.5px;margin:14px 0 6px}.briefing-body.md ul{padding-left:20px;margin:6px 0}.briefing-body.md hr{border:0;border-top:1px solid var(--line);margin:14px 0}.briefing-body.md table{border-collapse:collapse;font-size:12.5px;margin:8px 0;display:block;overflow-x:auto}.briefing-body.md th,.briefing-body.md td{border:1px solid var(--line);padding:4px 8px}

@@ -28,7 +28,12 @@ async function loadDailyBriefing() {
     header.append(left, date);
     const body = document.createElement("div");
     body.className = "briefing-body";
-    body.textContent = data.content;
+    // 마크다운(제목·굵게·목록)을 정리된 화면으로: marked + DOMPurify, 없으면 원문 그대로
+    if (window.marked && window.DOMPurify) {
+      body.classList.add("md");
+      body.innerHTML = DOMPurify.sanitize(marked.parse(data.content));
+      body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+    } else body.textContent = data.content;
     container.append(header, body);
     if (Array.isArray(data.sources) && data.sources.length) {
       const sources = document.createElement("div");
