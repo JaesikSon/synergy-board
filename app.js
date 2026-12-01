@@ -50,7 +50,7 @@
   function showTab(name) {
     $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
     $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== "tab-" + name));
-    if (!loaded[name]) { loaded[name] = true; ({ today: loadToday, items: loadItems, reports: loadReports, gongo: loadGongo })[name]?.(); }
+    if (!loaded[name]) { loaded[name] = true; ({ today: loadToday, items: loadItems, reports: loadReports, gongo: loadGongo, meet: loadMeetings })[name]?.(); }
     try { history.replaceState(null, "", "#" + name); } catch (e) { }
   }
   $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
@@ -436,13 +436,135 @@
     });
   }
 
+  // ---------- 정기회의 자료 ----------
+  const fmtSize = n => n >= 1048576 ? `${(n / 1048576).toFixed(1)}MB` : `${Math.max(1, Math.round(n / 1024))}KB`;
+  const extKind = f => { const e = (String(f).split(".").pop() || "").toLowerCase(); return /^pptx?$/.test(e) ? ["ppt", "PPT"] : e === "pdf" ? ["pdf", "PDF"] : /^xlsx?$/.test(e) ? ["xls", "XLS"] : /^(docx?|hwpx?)$/.test(e) ? ["doc", e.slice(0, 3).toUpperCase()] : ["etc", e.slice(0, 3).toUpperCase() || "FILE"]; };
+  const readB64 = blob => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1] || ""); r.onerror = rej; r.readAsDataURL(blob); });
+  function setBar(p, txt) { const b = $("#meet-bar"); b.classList.remove("hidden"); b.firstElementChild.style.width = Math.round(p * 100) + "%"; b.lastElementChild.textContent = txt; }
+
+  function initMeetings() {
+    const f = $("#meet-form");
+    f.company.append(el("option", { value: "" }, "선택"));
+    CFG.COMPANIES.forEach(c => f.company.append(el("option", { value: c }, c)));
+    const saved = store("sb_company"); if (saved) f.company.value = saved;
+    f.date.value = ymd(new Date());
+    const drop = $("#meet-drop"), input = $("#meet-file");
+    const showName = () => { const x = input.files[0]; $("#meet-fname").textContent = x ? `${x.name} (${fmtSize(x.size)})` : ""; if (x && !f.title.value) f.title.value = x.name.replace(/\.[^.]+$/, ""); };
+    input.addEventListener("change", showName);
+    ["dragenter", "dragover"].forEach(e => drop.addEventListener(e, ev => { ev.preventDefault(); drop.classList.add("over"); }));
+    ["dragleave", "drop"].forEach(e => drop.addEventListener(e, () => drop.classList.remove("over")));
+    drop.addEventListener("drop", ev => { ev.preventDefault(); if (ev.dataTransfer.files.length) { input.files = ev.dataTransfer.files; showName(); } });
+
+    f.addEventListener("submit", async ev => {
+      ev.preventDefault();
+      const file = input.files[0], out = $("#meet-result"), btn = $("#meet-btn");
+      out.replaceChildren();
+      if (!file) { out.append(el("div", { class: "result-err" }, "파일을 선택하세요.")); return; }
+      if (file.size > 300 * 1048576) { out.append(el("div", { class: "result-err" }, "300MB 이하 파일만 올릴 수 있습니다.")); return; }
+      btn.disabled = true; btn.textContent = "올리는 중…";
+      try {
+        const init = await apiPost({ action: "meetInit", date: f.date.value, kind: f.kind.value, title: f.title.value.trim(), company: f.company.value,
+          memo: f.memo.value.trim(), fileName: file.name, mime: file.type || "application/octet-stream", size: file.size });
+        const CH = init.chunk; let done = null;
+        for (let start = 0; start < file.size; start += CH) {
+          setBar(start / file.size, `${fmtSize(start)} / ${fmtSize(file.size)}`);
+          const b64 = await readB64(file.slice(start, Math.min(file.size, start + CH)));
+          let r, tries = 0;
+          while (true) { try { r = await apiPost({ action: "meetChunk", uploadId: init.uploadId, start, b64 }); break; } catch (e) { if (++tries >= 3) throw e; await new Promise(z => setTimeout(z, 1500)); } }
+          if (r.done) done = r;
+        }
+        setBar(1, "완료");
+        out.append(el("div", { class: "result-ok" }, `올렸습니다: ${file.name}`));
+        if (f.company.value) store("sb_company", f.company.value);
+        const keep = { date: f.date.value, kind: f.kind.value, company: f.company.value };
+        f.reset(); Object.assign(f.date, { value: keep.date }); f.kind.value = keep.kind; f.company.value = keep.company; $("#meet-fname").textContent = "";
+        loadMeetings();
+      } catch (e) { out.append(el("div", { class: "result-err" }, "업로드 실패: " + e.message)); }
+      finally { btn.disabled = false; btn.textContent = "올리기"; setTimeout(() => $("#meet-bar").classList.add("hidden"), 2500); }
+    });
+
+    $("#pw-cancel").addEventListener("click", () => closePw(null));
+    $("#pw-ok").addEventListener("click", submitPw);
+    $("#pw-input").addEventListener("keydown", e => { if (e.key === "Enter") submitPw(); if (e.key === "Escape") closePw(null); });
+  }
+
+  async function loadMeetings() {
+    const box = $("#meet-list");
+    box.replaceChildren(el("div", { class: "empty" }, "불러오는 중…"));
+    let data;
+    try { data = await apiGet({ action: "meetings" }); }
+    catch (e) { box.replaceChildren(el("div", { class: "empty" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); return; }
+    $("#lock-note").textContent = data.protected ? "🔒 내려받기는 패스워드 필요" : "패스워드 미설정";
+    const list = data.meetings || [];
+    box.replaceChildren();
+    if (!list.length) { box.append(el("div", { class: "empty" }, "아직 올라온 회의자료가 없습니다.")); return; }
+    const groups = {};
+    list.forEach(m => { const k = `${m.date}|${m.kind}`; (groups[k] = groups[k] || []).push(m); });
+    Object.keys(groups).sort().reverse().forEach(k => {
+      const [d, kind] = k.split("|");
+      const wk = "일월화수목금토"[new Date(d + "T00:00:00").getDay()] || "";
+      box.append(el("div", { class: "meet-group" },
+        el("h3", null, `${d.replace(/-/g, ".")} (${wk})`, kind ? el("span", { class: "badge biz" }, kind) : null),
+        groups[k].map(m => { const [cls, lab] = extKind(m.fileName);
+          return el("div", { class: "meet-file" },
+            el("div", { class: "meet-ico " + cls }, lab),
+            el("div", { class: "meet-main" }, el("div", { class: "meet-title", title: m.title }, m.title),
+              el("div", { class: "meet-sub" }, [m.fileName, fmtSize(m.size), m.company, m.ts.replace("T", " ").slice(5, 16)].filter(Boolean).join(" · ")),
+              m.memo ? el("div", { class: "meet-sub" }, m.memo) : null),
+            el("button", { class: "ghost", type: "button", onclick: ev => downloadMeeting(m, ev.currentTarget) }, "내려받기"));
+        })));
+    });
+  }
+
+  let pwResolve = null;
+  function askPw(name) {
+    $("#pw-file").textContent = name; $("#pw-err").textContent = ""; $("#pw-input").value = "";
+    $("#pw-modal").classList.remove("hidden"); setTimeout(() => $("#pw-input").focus(), 50);
+    return new Promise(r => { pwResolve = r; });
+  }
+  function closePw(v) { $("#pw-modal").classList.add("hidden"); if (pwResolve) { pwResolve(v); pwResolve = null; } }
+  async function submitPw() {
+    const pw = $("#pw-input").value; if (!pw) return;
+    $("#pw-ok").disabled = true;
+    try { const r = await apiPost({ action: "meetAuth", password: pw }); try { sessionStorage.setItem("sb_dl", r.token); } catch (e) { } closePw(r.token); }
+    catch (e) { $("#pw-err").textContent = e.message; }
+    finally { $("#pw-ok").disabled = false; }
+  }
+  async function getToken(name, force) {
+    let t = null; if (!force) { try { t = sessionStorage.getItem("sb_dl"); } catch (e) { } }
+    return t || await askPw(name);
+  }
+  async function downloadMeeting(m, btn) {
+    let token = await getToken(m.fileName, false); if (!token) return;
+    const label = btn.textContent; btn.disabled = true;
+    try {
+      const parts = []; let start = 0, size = m.size, mime = "application/octet-stream";
+      while (start < size) {
+        btn.textContent = `${Math.round(start / size * 100)}%`;
+        let r;
+        try { r = await apiPost({ action: "meetGet", token, id: m.id, start }); }
+        catch (e) {
+          if (/만료|확인/.test(e.message)) { try { sessionStorage.removeItem("sb_dl"); } catch (x) { } token = await getToken(m.fileName, true); if (!token) return; continue; }
+          throw e;
+        }
+        const bin = atob(r.b64); const u8 = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+        parts.push(u8); size = r.size; mime = r.mime || mime; start = r.end + 1;
+      }
+      const url = URL.createObjectURL(new Blob(parts, { type: mime }));
+      const a = el("a", { href: url, download: m.fileName }); document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 30000);
+    } catch (e) { toast("내려받기 실패: " + e.message); }
+    finally { btn.disabled = false; btn.textContent = label; }
+  }
+
   // ---------- 시작 ----------
   if (!API) $("#setup-notice").classList.remove("hidden");
   $$("#period-btns button").forEach(b => b.addEventListener("click", () => {
     period = b.dataset.p; $$("#period-btns button").forEach(x => x.classList.toggle("on", x === b)); renderStatus();
   }));
-  initUpload(); initFilters(); initReports(); initPicker();
+  initUpload(); initFilters(); initReports(); initPicker(); initMeetings();
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
-  showTab(["today", "upload", "items", "reports", "gongo"].includes(start) ? start : "today");
+  showTab(["today", "upload", "items", "reports", "gongo", "meet"].includes(start) ? start : "today");
 })();

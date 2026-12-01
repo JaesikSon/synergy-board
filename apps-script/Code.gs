@@ -15,6 +15,10 @@ const CFG = {
   REPORTS: 'reports',
   ITEM_COLS: ['id', 'ts', 'date', 'company', 'category', 'title', 'memo', 'url', 'fileName', 'fileId', 'fileUrl', 'status', 'summary', 'facts', 'hash'],
   REPORT_COLS: ['id', 'type', 'period', 'start', 'end', 'created', 'markdown'],
+  MEETINGS: 'meetings',
+  MEETING_COLS: ['id', 'ts', 'date', 'kind', 'title', 'company', 'memo', 'fileName', 'fileId', 'size', 'mime'],
+  MEET_MAX_MB: 300,
+  CHUNK: 8 * 1024 * 1024,
   DEFAULT_MODEL: 'claude-sonnet-5-5',
   GONGO_URL: 'https://jaesikson.github.io/gongo-board/data/notices.json',
   GONGO_CATS: ['주상복합·복합', '공동주택', '민관합동 공모'],
@@ -45,10 +49,11 @@ function setup() {
     DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(prop_('FOLDER_ID')));
     setProp_('SHEET_ID', ss.getId());
   }
+  meetingSheet_(); meetFolder_();
   scheduleNext_();
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'molitJob').forEach(t => ScriptApp.deleteTrigger(t));
   CFG.MOLIT_HOURS.forEach(([h, m]) => ScriptApp.newTrigger('molitJob').timeBased().everyDays(1).atHour(h).nearMinute(m).create());
-  const miss = ['CLAUDE_API_KEY'].filter(k => !prop_(k));
+  const miss = ['CLAUDE_API_KEY', 'MEETING_PASSWORD'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
 }
@@ -79,6 +84,11 @@ function doGet(e) {
       const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= fromStr).sort((a, b) => b.ts.localeCompare(a.ts));
       return json_({ ok: true, items });
     }
+    if (p.action === 'meetings') {
+      const meetings = meetingRows_().map(r => ({ id: r.id, ts: tsStr_(r.ts), date: dateStr_(r.date), kind: r.kind, title: r.title, company: r.company,
+        memo: r.memo, fileName: r.fileName, size: Number(r.size) || 0 })).sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts));
+      return json_({ ok: true, meetings, protected: !!prop_('MEETING_PASSWORD') });
+    }
     if (p.action === 'auto') {
       return json_({ ok: true, auto: parse_(prop_('MOLIT_STATUS'), null), schedule: CFG.MOLIT_HOURS.map(([h, m]) => (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m) });
     }
@@ -100,6 +110,10 @@ function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents || '{}');
     if (b.action === 'upload') return json_({ ok: true, item: upload_(b) });
+    if (b.action === 'meetInit') return json_(Object.assign({ ok: true }, meetInit_(b)));
+    if (b.action === 'meetChunk') return json_(Object.assign({ ok: true }, meetChunk_(b)));
+    if (b.action === 'meetAuth') return json_(Object.assign({ ok: true }, meetAuth_(b)));
+    if (b.action === 'meetGet') return json_(Object.assign({ ok: true }, meetGet_(b)));
     if (b.action === 'generate') {
       // 접속코드가 없으므로 연속 생성으로 API 비용이 새지 않게 5분에 한 번만 허용
       const cache = CacheService.getScriptCache();
@@ -335,6 +349,93 @@ function gongoFor_(p, type) {
       return isNew || (type === 'daily' && closing);
     }).map(x => ({ org: x.ot || x.src || x.org, cat: x.cat, title: x.title, sido: x.sido, py: x._py == null ? '미확인' : Math.round(x._py) + '평', posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
   } catch (e) { return []; }
+}
+
+// ---------------- 정기회의 자료 (비공개 보관 · 패스워드 다운로드) ----------------
+function meetingSheet_() {
+  const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  let sh = ss.getSheetByName(CFG.MEETINGS);
+  if (!sh) { sh = ss.insertSheet(CFG.MEETINGS); sh.appendRow(CFG.MEETING_COLS); sh.setFrozenRows(1); }
+  return sh;
+}
+function meetingRows_() {
+  const v = meetingSheet_().getDataRange().getValues(); v.shift();
+  return v.filter(r => r[0]).map(r => { const o = {}; CFG.MEETING_COLS.forEach((c, i) => o[c] = r[i]); return o; });
+}
+function meetFolder_() {
+  const root = DriveApp.getFolderById(prop_('FOLDER_ID'));
+  const it = root.getFoldersByName('정기회의 자료');
+  return it.hasNext() ? it.next() : root.createFolder('정기회의 자료');
+}
+const MEET_EXT = /\.(pptx?|pdf|xlsx?|docx?|hwpx?|zip|png|jpe?g)$/i;
+
+/** 업로드 시작: Drive 이어올리기(resumable) 세션을 만들고 업로드 번호를 돌려줍니다. */
+function meetInit_(b) {
+  if (!b.title || !b.date || !b.fileName) throw new Error('회의일·제목·파일은 필수입니다.');
+  if (!MEET_EXT.test(b.fileName)) throw new Error('PPT·PDF·엑셀·워드·한글·ZIP·이미지 파일만 올릴 수 있습니다.');
+  const size = Number(b.size) || 0;
+  if (size <= 0 || size > CFG.MEET_MAX_MB * 1048576) throw new Error(`파일은 ${CFG.MEET_MAX_MB}MB 이하만 올릴 수 있습니다.`);
+  const mime = b.mime || 'application/octet-stream';
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    payload: JSON.stringify({ name: `[${b.date}] ${b.fileName}`, parents: [meetFolder_().getId()] })
+  });
+  const loc = res.getHeaders()['Location'] || res.getHeaders()['location'];
+  if (res.getResponseCode() >= 300 || !loc) throw new Error('업로드 준비 실패 (' + res.getResponseCode() + ')');
+  const uploadId = Utilities.getUuid();
+  CacheService.getScriptCache().put('up_' + uploadId, JSON.stringify({ loc, size, mime,
+    meta: { date: b.date, kind: b.kind || '', title: String(b.title).slice(0, 150), company: b.company || '', memo: String(b.memo || '').slice(0, 300), fileName: b.fileName } }), 21600);
+  return { uploadId, chunk: CFG.CHUNK };
+}
+
+/** 조각 하나를 Drive 세션에 이어 붙입니다. 마지막 조각이면 목록에 등록합니다. */
+function meetChunk_(b) {
+  const raw = CacheService.getScriptCache().get('up_' + b.uploadId);
+  if (!raw) throw new Error('업로드 세션이 만료되었습니다. 다시 올려 주세요.');
+  const up = JSON.parse(raw);
+  const bytes = Utilities.base64Decode(b.b64);
+  const start = Number(b.start), end = start + bytes.length - 1;
+  const res = UrlFetchApp.fetch(up.loc, {
+    method: 'put', muteHttpExceptions: true, contentType: up.mime, payload: bytes,
+    headers: { 'Content-Range': `bytes ${start}-${end}/${up.size}` }
+  });
+  const code = res.getResponseCode();
+  if (code === 308) return { done: false, received: end + 1 };
+  if (code !== 200 && code !== 201) throw new Error('업로드 실패 (' + code + ')');
+  const f = JSON.parse(res.getContentText());
+  const now = new Date();
+  const row = Object.assign({ id: fmt_(now, 'yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 6), ts: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"),
+    fileId: f.id, size: up.size, mime: up.mime }, up.meta);
+  meetingSheet_().appendRow(CFG.MEETING_COLS.map(c => row[c] == null ? '' : row[c]));
+  CacheService.getScriptCache().remove('up_' + b.uploadId);
+  return { done: true, id: row.id };
+}
+
+/** 패스워드 확인 → 1시간짜리 다운로드 토큰. 연속 오입력은 10분간 잠급니다. */
+function meetAuth_(b) {
+  const pw = prop_('MEETING_PASSWORD');
+  if (!pw) throw new Error('다운로드 패스워드가 아직 설정되지 않았습니다. 담당자에게 문의하세요.');
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('pw_fail') || 0);
+  if (fails >= 10) throw new Error('패스워드 오류가 많아 10분간 잠겼습니다.');
+  if (String(b.password || '') !== pw) { cache.put('pw_fail', String(fails + 1), 600); throw new Error('패스워드가 맞지 않습니다.'); }
+  const token = Utilities.getUuid();
+  cache.put('dl_' + token, '1', 3600);
+  return { token };
+}
+
+/** 토큰 확인 후 파일의 [start, start+len) 구간을 base64로 돌려줍니다. */
+function meetGet_(b) {
+  if (!b.token || !CacheService.getScriptCache().get('dl_' + b.token)) throw new Error('패스워드 확인이 만료되었습니다. 다시 입력해 주세요.');
+  const r = meetingRows_().find(x => x.id === b.id);
+  if (!r) throw new Error('자료를 찾을 수 없습니다.');
+  const size = Number(r.size), start = Number(b.start) || 0, end = Math.min(size, start + CFG.CHUNK) - 1;
+  const res = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${r.fileId}?alt=media&supportsAllDrives=true`, {
+    muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: `bytes=${start}-${end}` }
+  });
+  if (res.getResponseCode() >= 300) throw new Error('파일을 읽지 못했습니다 (' + res.getResponseCode() + ')');
+  return { b64: Utilities.base64Encode(res.getContent()), start, end, size, fileName: r.fileName, mime: r.mime };
 }
 
 // ---------------- 국토교통부 보도자료 자동수집 ----------------

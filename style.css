@@ -123,3 +123,27 @@ button.primary:disabled{opacity:.5;cursor:wait}
 .status-head .seg-btns{margin:0}
 .tbl td.zero{color:#b0b6c3}
 @media (max-width:600px){.stats{grid-template-columns:repeat(2,1fr)}}
+
+/* 정기회의 자료 */
+.drop{position:relative;border:2px dashed #b9c7d8;border-radius:10px;padding:18px;text-align:center;background:#f7fafd;margin:10px 0;transition:.15s}
+.drop.over{border-color:var(--blue);background:var(--tint)}
+.drop input[type=file]{position:absolute;inset:0;opacity:0;cursor:pointer;margin:0;width:100%}
+.drop-name{margin-top:8px;font-weight:600;color:var(--navy);word-break:break-all}
+.bar{position:relative;height:22px;background:var(--bg);border-radius:11px;overflow:hidden;margin:8px 0}
+.bar div{height:100%;width:0;background:linear-gradient(90deg,var(--blue),var(--navy));transition:width .2s}
+.bar span{position:absolute;inset:0;text-align:center;font-size:12px;line-height:22px;font-weight:700;color:var(--ink)}
+.meet-list{display:flex;flex-direction:column;gap:14px}
+.meet-group h3{font-size:14px;margin:0 0 6px;color:var(--navy);display:flex;gap:8px;align-items:center}
+.meet-file{display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:6px}
+.meet-ico{width:34px;height:34px;border-radius:6px;display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:800;color:#fff;flex:none}
+.meet-ico.ppt{background:#d35230}.meet-ico.pdf{background:#c62828}.meet-ico.xls{background:#1d6f42}.meet-ico.doc{background:#2b579a}.meet-ico.etc{background:#6b7385}
+.meet-main{flex:1;min-width:0}
+.meet-title{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meet-sub{font-size:12px;color:var(--muted)}
+.meet-file .ghost{white-space:nowrap}
+.lock-note{font-size:12px;color:var(--muted)}
+.modal{position:fixed;inset:0;background:rgba(20,30,50,.45);display:flex;align-items:center;justify-content:center;z-index:30}
+.modal-box{background:#fff;border-radius:12px;padding:20px;width:min(360px,90vw);box-shadow:0 10px 30px rgba(0,0,0,.2)}
+.modal-box h3{margin:0 0 6px;color:var(--navy)}
+.modal-box input{width:100%;padding:10px;border:1px solid var(--line);border-radius:6px;font:inherit;margin-top:6px}
+.modal-btns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
