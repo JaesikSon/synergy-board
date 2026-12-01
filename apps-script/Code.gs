@@ -4,7 +4,7 @@
  * 하는 일
  *  - 보드 홈페이지에서 올린 자료(파일·링크·본문)를 Google Drive·Sheets에 저장
  *  - 올릴 때마다 Claude API로 3줄 요약 + 핵심항목 추출
- *  - 평일 17:30 일간 보고서, 금요일 주간, 월 마지막 평일 월간 보고서 자동 작성
+ *  - 평일 17:00 일간 보고서, 금요일 주간, 월 마지막 평일 월간 보고서 자동 작성
  *    (보고서는 보드 '보고서' 탭에서 열람)
  *
  * 처음 한 번: 스크립트 속성 입력 → setup() 실행 → 웹 앱 배포. 자세한 순서는 apps-script/설치안내.md
@@ -24,6 +24,7 @@ const CFG = {
 // ---------------- 설정·준비 ----------------
 function prop_(k, def) { const v = PropertiesService.getScriptProperties().getProperty(k); return v == null || v === '' ? def : v; }
 function setProp_(k, v) { PropertiesService.getScriptProperties().setProperty(k, v); }
+const REPORT_HOUR = 17; // 보고서 작성 시각(정각)
 const TZ = () => Session.getScriptTimeZone() || 'Asia/Seoul';
 const fmt_ = (d, p) => Utilities.formatDate(d, TZ(), p);
 
@@ -37,8 +38,7 @@ function setup() {
     DriveApp.getFileById(ss.getId()).moveTo(DriveApp.getFolderById(prop_('FOLDER_ID')));
     setProp_('SHEET_ID', ss.getId());
   }
-  ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
-  ScriptApp.newTrigger('eveningJob').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
+  scheduleNext_();
   const miss = ['CLAUDE_API_KEY', 'UPLOAD_CODE'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
@@ -276,12 +276,35 @@ function isLastWeekdayOfMonth_(d) {
   return n.getMonth() !== d.getMonth();
 }
 
-/** 매일 17:30 전후 실행: 일간(평일), 주간(금), 월간(월 마지막 평일) */
+/** 다음 평일 17:00 정각에 eveningJob을 한 번 실행하도록 예약합니다. (매번 실행 후 다음 날을 다시 예약) */
+function scheduleNext_() {
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'eveningJob').forEach(t => ScriptApp.deleteTrigger(t));
+  const n = new Date(); const t = new Date(n); t.setHours(REPORT_HOUR, 0, 0, 0);
+  if (t <= n) t.setDate(t.getDate() + 1);
+  while (!isWeekday_(t)) t.setDate(t.getDate() + 1);
+  ScriptApp.newTrigger('eveningJob').timeBased().at(t).create();
+  // 예약이 끊겨도 다음 날 복구되도록 매일 07시 점검
+  if (!ScriptApp.getProjectTriggers().some(x => x.getHandlerFunction() === 'ensureSchedule')) {
+    ScriptApp.newTrigger('ensureSchedule').timeBased().everyDays(1).atHour(7).create();
+  }
+  Logger.log('다음 보고서 작성 예약: ' + fmt_(t, 'yyyy-MM-dd HH:mm'));
+}
+
+/** 매일 아침 점검: 보고서 예약이 없으면 다시 만듭니다. */
+function ensureSchedule() {
+  if (!ScriptApp.getProjectTriggers().some(x => x.getHandlerFunction() === 'eveningJob')) scheduleNext_();
+}
+
+/** 평일 17:00 실행: 일간, 금요일 주간, 월 마지막 평일 월간 */
 function eveningJob() {
-  const d = new Date(); if (!isWeekday_(d)) return;
-  makeReport_('daily', d);
-  if (d.getDay() === 5) makeReport_('weekly', d);
-  if (isLastWeekdayOfMonth_(d)) makeReport_('monthly', d);
+  const d = new Date();
+  try {
+    if (isWeekday_(d)) {
+      makeReport_('daily', d);
+      if (d.getDay() === 5) makeReport_('weekly', d);
+      if (isLastWeekdayOfMonth_(d)) makeReport_('monthly', d);
+    }
+  } finally { scheduleNext_(); }
 }
 
 /** 수동 실행용: 오늘 일간 보고서를 지금 만들어 봅니다. 결과는 보드 '보고서' 탭과 실행 로그에서 확인합니다. */
