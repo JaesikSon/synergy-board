@@ -445,7 +445,7 @@ function molitJob() {
   const st = { lastRun: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"), checked: 0, relevant: 0, added: 0, ok: true, error: '' };
   try {
     ensureHeader_();
-    const xml = UrlFetchApp.fetch(CFG.MOLIT_RSS, { muteHttpExceptions: true, followRedirects: true });
+    const xml = molitFetch_(CFG.MOLIT_RSS);
     if (xml.getResponseCode() >= 400) throw new Error('RSS 접속 실패 ' + xml.getResponseCode());
     const items = parseRss_(xml.getContentText());
     const seen = parse_(prop_('MOLIT_SEEN'), []);
@@ -468,6 +468,32 @@ function molitJob() {
   st.todayAdded = (prev.lastRun && prev.lastRun.slice(0, 10) === today ? (prev.todayAdded || 0) : 0) + st.added;
   setProp_('MOLIT_STATUS', JSON.stringify(st));
   Logger.log(JSON.stringify(st));
+}
+
+/** 국토부 사이트는 첫 요청에 쿠키를 주고 같은 주소로 되돌려 보냅니다(307). 쿠키를 들고 다시 요청합니다. */
+let MOLIT_COOKIE_ = '';
+function molitFetch_(url) {
+  let res = null;
+  for (let k = 0; k < 5; k++) {
+    res = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: false, headers: MOLIT_COOKIE_ ? { Cookie: MOLIT_COOKIE_ } : {} });
+    const h = res.getAllHeaders();
+    const sc = h['Set-Cookie'] || h['set-cookie'];
+    const arr = Array.isArray(sc) ? sc : (sc ? [sc] : []);
+    if (arr.length) {
+      const jar = {};
+      MOLIT_COOKIE_.split('; ').filter(Boolean).forEach(c => { const i = c.indexOf('='); jar[c.slice(0, i)] = c.slice(i + 1); });
+      arr.forEach(c => { const kv = String(c).split(';')[0]; const i = kv.indexOf('='); if (i > 0) jar[kv.slice(0, i).trim()] = kv.slice(i + 1); });
+      MOLIT_COOKIE_ = Object.keys(jar).map(n => n + '=' + jar[n]).join('; ');
+    }
+    const code = res.getResponseCode();
+    if (code >= 300 && code < 400) {
+      const loc = h['Location'] || h['location'];
+      if (loc) url = /^https?:/.test(loc) ? loc : 'https://www.molit.go.kr' + loc;
+      continue;
+    }
+    return res;
+  }
+  return res;
 }
 
 function parseRss_(xml) {
@@ -495,7 +521,7 @@ JSON 하나만 출력: {"relevant":true|false,"category":"policy"|"biz"}  (특�
 }
 
 function addMolitItem_(i, category) {
-  const page = UrlFetchApp.fetch(i.link, { muteHttpExceptions: true, followRedirects: true });
+  const page = molitFetch_(i.link);
   if (page.getResponseCode() >= 400) throw new Error('보도자료 페이지 접속 실패');
   const html = page.getContentText();
   let pdfUrl = '';
@@ -506,7 +532,7 @@ function addMolitItem_(i, category) {
   }
   let blob = null, fileName = '', fileId = '', fileUrl = '', hash = '';
   if (pdfUrl) {
-    const r = UrlFetchApp.fetch(pdfUrl, { muteHttpExceptions: true, followRedirects: true });
+    const r = molitFetch_(pdfUrl);
     if (r.getResponseCode() < 400 && r.getBlob().getBytes().length > 1000) {
       fileName = decodeURIComponent((pdfUrl.match(/fileName=([^&]+)/i) || pdfUrl.match(/FileName=([^&]+)/i) || ['', 'molit.pdf'])[1].replace(/\+/g, ' '));
       blob = r.getBlob().setContentType('application/pdf').setName(fileName);
