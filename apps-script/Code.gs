@@ -7,7 +7,7 @@
  *  - 평일 17:00 일간 보고서, 금요일 주간, 월 마지막 평일 월간 보고서 자동 작성
  *    (보고서는 보드 '보고서' 탭에서 열람)
  *
- * 처음 한 번: 스크립트 속성 입력 → setup() 실행 → 웹 앱 배포. 자세한 순서는 apps-script/설치안내.md
+ * 처음 한 번: 스크립트 속성(CLAUDE_API_KEY) 입력 → setup() 실행 → 웹 앱 배포. 자세한 순서는 apps-script/설치안내.md
  */
 
 const CFG = {
@@ -41,7 +41,7 @@ function setup() {
     setProp_('SHEET_ID', ss.getId());
   }
   scheduleNext_();
-  const miss = ['CLAUDE_API_KEY', 'UPLOAD_CODE'].filter(k => !prop_(k));
+  const miss = ['CLAUDE_API_KEY'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
 }
@@ -88,9 +88,12 @@ function doGet(e) {
 function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents || '{}');
-    if (!b.code || b.code !== prop_('UPLOAD_CODE')) return json_({ ok: false, error: '접속코드가 맞지 않습니다.' });
     if (b.action === 'upload') return json_({ ok: true, item: upload_(b) });
     if (b.action === 'generate') {
+      // 접속코드가 없으므로 연속 생성으로 API 비용이 새지 않게 5분에 한 번만 허용
+      const cache = CacheService.getScriptCache();
+      if (cache.get('gen_lock')) return json_({ ok: false, error: '보고서는 5분에 한 번만 만들 수 있습니다. 잠시 후 다시 시도하세요.' });
+      cache.put('gen_lock', '1', 300);
       const r = makeReport_(b.type || 'daily', new Date());
       return json_({ ok: true, id: r.id });
     }

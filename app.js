@@ -132,9 +132,9 @@
     CFG.CATEGORIES.forEach((c, i) => seg.append(el("label", null,
       el("input", { type: "radio", name: "category", value: c.id, required: true, checked: i === 0 ? "checked" : null }),
       c.name, el("small", null, c.hint))));
-    const savedCo = store("sb_company"), savedCode = store("sb_code");
+    const savedCo = store("sb_company");
     if (savedCo) sel.value = savedCo;
-    if (savedCode) f.code.value = savedCode;
+    store("sb_code", null);
 
     f.addEventListener("submit", async ev => {
       ev.preventDefault();
@@ -143,17 +143,17 @@
       if (!file && !f.url.value.trim() && !f.text.value.trim()) { out.append(el("div", { class: "result-err" }, "파일·링크·본문 중 하나 이상 입력하세요.")); return; }
       if (file && file.size > CFG.MAX_FILE_MB * 1048576) { out.append(el("div", { class: "result-err" }, `파일이 ${CFG.MAX_FILE_MB}MB를 넘습니다. PDF로 저장하거나 나눠 올려 주세요.`)); return; }
       const body = {
-        action: "upload", code: f.code.value.trim(), company: sel.value, category: f.category.value,
+        action: "upload", company: sel.value, category: f.category.value,
         title: f.title.value.trim(), memo: f.memo.value.trim(), url: f.url.value.trim(), text: f.text.value.trim()
       };
       if (file) body.file = { name: file.name, mime: file.type || "application/octet-stream", b64: await toB64(file) };
       const btn = $("#upload-btn"); btn.disabled = true; btn.textContent = "올리는 중… (AI 요약 포함 최대 1분)";
       try {
         const r = await apiPost(body);
-        if (f.remember.checked) { store("sb_company", sel.value); store("sb_code", body.code); } else { store("sb_company", null); store("sb_code", null); }
+        if (f.remember.checked) store("sb_company", sel.value); else store("sb_company", null);
         out.append(el("div", { class: "result-ok" }, "등록했습니다."), itemCard(r.item));
-        const keepCo = sel.value, keepCode = f.code.value;
-        f.reset(); sel.value = keepCo; f.code.value = keepCode;
+        const keepCo = sel.value;
+        f.reset(); sel.value = keepCo;
         loaded.today = false; loaded.items = false;
       } catch (e) {
         out.append(el("div", { class: "result-err" }, e.message === "NO_API" ? "보드 저장소가 아직 연결되지 않았습니다." : "등록 실패: " + e.message));
@@ -220,12 +220,11 @@
     }));
     $("#print-btn").addEventListener("click", () => window.print());
     const gf = $("#gen-form");
-    const saved = store("sb_code"); if (saved) gf.code.value = saved;
     gf.addEventListener("submit", async ev => {
       ev.preventDefault();
       const out = $("#gen-result"); out.textContent = "만드는 중… (1~2분)";
       const btn = gf.querySelector("button"); btn.disabled = true;
-      try { const r = await apiPost({ action: "generate", type: gf.type.value, code: gf.code.value.trim() }); out.textContent = "완료"; loaded.reports = true; await loadReports(); openReport(r.id); }
+      try { const r = await apiPost({ action: "generate", type: gf.type.value }); out.textContent = "완료"; loaded.reports = true; await loadReports(); openReport(r.id); }
       catch (e) { out.textContent = e.message === "NO_API" ? "보드 저장소가 아직 연결되지 않았습니다." : "실패: " + e.message; }
       finally { btn.disabled = false; }
     });

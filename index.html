@@ -65,8 +65,7 @@
         <label>원문 파일 <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"></label>
         <label>원문 링크 <input name="url" type="url" placeholder="https://…"></label>
         <label>본문 붙여넣기 <textarea name="text" rows="6" placeholder="기사·보도자료 본문을 붙여 넣어도 됩니다."></textarea></label>
-        <label>접속코드 <input name="code" type="password" required placeholder="공지받은 접속코드"></label>
-        <label class="check"><input type="checkbox" name="remember" checked> 이 기기에서 회사·접속코드 기억</label>
+        <label class="check"><input type="checkbox" name="remember" checked> 이 기기에서 회사 선택 기억</label>
         <button type="submit" class="primary" id="upload-btn">올리기</button>
         <p class="muted small">파일·링크·본문 중 하나 이상 입력하세요. 파일은 최대 15MB입니다.</p>
         <div id="upload-result"></div>
@@ -100,7 +99,6 @@
           <summary>보고서 지금 만들기</summary>
           <form id="gen-form">
             <select name="type"><option value="daily">일간(오늘)</option><option value="weekly">주간(이번 주)</option><option value="monthly">월간(이번 달)</option></select>
-            <input name="code" type="password" placeholder="접속코드" required>
             <button class="primary" type="submit">생성</button>
             <p id="gen-result" class="small muted"></p>
           </form>
@@ -144,6 +142,6 @@
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=4"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>
