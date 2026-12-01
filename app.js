@@ -69,9 +69,21 @@
   }
 
   // ---------- 자료 카드 ----------
+  // 예전에 요약이 잘려 {"summary":[…] 글자가 그대로 저장된 경우, 문장만 꺼내 보여줍니다.
+  function cleanSummary(sum) {
+    const arr = Array.isArray(sum) ? sum.map(String) : [];
+    if (arr.length === 1 && /^\s*\{\s*"summary"/.test(arr[0])) {
+      const t = arr[0];
+      try { const j = JSON.parse(t); if (Array.isArray(j.summary)) return j.summary.map(String); } catch (e) { }
+      const seg = t.slice(t.indexOf('"summary"')).split("]")[0];
+      const got = (seg.match(/"((?:[^"\\]|\\.)*)"/g) || []).slice(1).map(x => x.slice(1, -1));
+      if (got.length) return got;
+    }
+    return arr.filter(x => x && !/^\s*[{\[]/.test(x));
+  }
   function itemCard(it) {
     const facts = it.facts && typeof it.facts === "object" ? Object.entries(it.facts).filter(([, v]) => v) : [];
-    const sum = Array.isArray(it.summary) ? it.summary : [];
+    const sum = cleanSummary(it.summary);
     const links = [];
     if (safeUrl(it.fileUrl)) links.push(el("a", { href: it.fileUrl, target: "_blank", rel: "noopener" }, "원문 파일" + (it.fileName ? ` (${it.fileName})` : "")));
     if (safeUrl(it.url)) links.push(el("a", { href: it.url, target: "_blank", rel: "noopener" }, "원문 링크"));
@@ -183,7 +195,7 @@
   function filterItems() {
     const co = $("#f-company").value, cat = $("#f-cat").value, q = $("#f-q").value.trim().toLowerCase();
     const list = allItems.filter(i => (!co || i.company === co) && (!cat || i.category === cat) &&
-      (!q || [i.title, i.memo, ...(i.summary || [])].join(" ").toLowerCase().includes(q)));
+      (!q || [i.title, i.memo, ...cleanSummary(i.summary)].join(" ").toLowerCase().includes(q)));
     renderItems($("#items-list"), list, "조건에 맞는 자료가 없습니다.");
   }
 

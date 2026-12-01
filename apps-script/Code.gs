@@ -13,7 +13,7 @@
 const CFG = {
   ITEMS: 'items',
   REPORTS: 'reports',
-  ITEM_COLS: ['id', 'ts', 'date', 'company', 'category', 'title', 'memo', 'url', 'fileName', 'fileId', 'fileUrl', 'status', 'summary', 'facts'],
+  ITEM_COLS: ['id', 'ts', 'date', 'company', 'category', 'title', 'memo', 'url', 'fileName', 'fileId', 'fileUrl', 'status', 'summary', 'facts', 'hash'],
   REPORT_COLS: ['id', 'type', 'period', 'start', 'end', 'created', 'markdown'],
   DEFAULT_MODEL: 'claude-sonnet-5-5',
   GONGO_URL: 'https://jaesikson.github.io/gongo-board/data/notices.json',
@@ -106,6 +106,10 @@ function upload_(b) {
   if (!b.company || !b.title) throw new Error('회사와 제목은 필수입니다.');
   if (!CFG.CATEGORY[b.category]) throw new Error('분류가 올바르지 않습니다.');
   if (!b.file && !b.url && !b.text) throw new Error('파일·링크·본문 중 하나는 필요합니다.');
+  ensureHeader_();
+  const hash = contentHash_(b);
+  const dup = findDuplicate_(hash, b.url);
+  if (dup) throw new Error(`이미 등록된 자료입니다: ${dup.company} · ${CFG.CATEGORY[dup.category] || ''} · ${dateStr_(dup.date)} 「${dup.title}」. 같은 원문은 사업정보·시장정책 중 한 곳에 한 번만 올려 주세요.`);
   const now = new Date();
   const id = fmt_(now, 'yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 6);
   let fileName = '', fileId = '', fileUrl = '', blob = null;
@@ -117,7 +121,7 @@ function upload_(b) {
     fileName = b.file.name; fileId = f.getId(); fileUrl = f.getUrl();
   }
   const row = { id, ts: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"), date: fmt_(now, 'yyyy-MM-dd'), company: b.company, category: b.category,
-    title: b.title, memo: b.memo || '', url: b.url || '', fileName, fileId, fileUrl, status: 'pending', summary: '[]', facts: '{}' };
+    title: b.title, memo: b.memo || '', url: b.url || '', fileName, fileId, fileUrl, status: 'pending', summary: '[]', facts: '{}', hash };
   const lock = LockService.getScriptLock(); lock.waitLock(20000);
   try { sheet_(CFG.ITEMS).appendRow(CFG.ITEM_COLS.map(c => row[c])); } finally { lock.releaseLock(); }
 
@@ -127,6 +131,31 @@ function upload_(b) {
   } catch (err) { row.status = 'error'; console.error(err); }
   updateRow_(id, { status: row.status, summary: row.summary, facts: row.facts });
   return pubItem_(row);
+}
+
+// ---------------- 중복 방지 ----------------
+function ensureHeader_() {
+  const sh = sheet_(CFG.ITEMS);
+  const head = sh.getRange(1, 1, 1, CFG.ITEM_COLS.length).getValues()[0];
+  CFG.ITEM_COLS.forEach((c, i) => { if (head[i] !== c) sh.getRange(1, i + 1).setValue(c); });
+}
+function normUrl_(u) {
+  return String(u || '').trim().replace(/^https?:\/\//i, '').replace(/^www\./i, '').replace(/[#?].*$/, '').replace(/\/+$/, '').toLowerCase();
+}
+/** 파일은 내용(바이트), 본문은 공백 제거 텍스트로 지문을 만듭니다. */
+function contentHash_(b) {
+  let bytes = null;
+  if (b.file && b.file.b64) bytes = Utilities.base64Decode(b.file.b64);
+  else if (b.text) bytes = Utilities.newBlob(String(b.text).replace(/\s+/g, '')).getBytes();
+  if (!bytes) return '';
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes).map(x => ((x + 256) % 256).toString(16).padStart(2, '0')).join('');
+}
+/** 최근 90일 안에 같은 파일·같은 본문·같은 링크가 있으면 그 행을 돌려줍니다(분류와 무관). */
+function findDuplicate_(hash, url) {
+  const from = new Date(); from.setDate(from.getDate() - 90);
+  const fromStr = fmt_(from, 'yyyy-MM-dd'), nu = normUrl_(url);
+  return rows_(CFG.ITEMS, CFG.ITEM_COLS).find(r => dateStr_(r.date) >= fromStr &&
+    ((hash && r.hash === hash) || (nu && normUrl_(r.url) === nu))) || null;
 }
 
 function dayFolder_(d) {
@@ -163,17 +192,32 @@ function summarizeItem_(b, blob) {
 `당신은 부동산 개발회사 시너지협의체의 정보 담당자입니다. 위 원문을 경영진 보고용으로 정리하세요.
 분류: ${CFG.CATEGORY[b.category]} / 등록 회사: ${b.company} / 제목: ${b.title} / 메모: ${b.memo || '-'} ${unsupported}
 
-아래 JSON 하나만 출력하세요(설명·코드블록 없이).
+아래 JSON 하나만 출력하세요(설명·코드블록 없이). 모든 값은 한국어로 씁니다.
 {"summary":["핵심 1문장","핵심 1문장","핵심 1문장"],
  "facts":{"위치":"","면적·규모":"","가격·금액":"","일정":"","대상·조건":"","세제·제도 변경":"","시행시기":""}}
 - summary는 정확히 3개, 각 60자 이내, 숫자·날짜를 살려서.
-- facts는 원문에 있는 항목만 채우고 없는 항목은 빈 문자열.
+- facts 값은 각 30자 이내 핵심어만. 원문에 없는 항목은 빈 문자열.
 - 원문에 없는 내용을 추측하지 마세요.` });
-  const text = claude_(content, 1200);
-  const m = text.match(/\{[\s\S]*\}/);
-  const out = m ? JSON.parse(m[0]) : { summary: [text.slice(0, 200)], facts: {} };
-  Object.keys(out.facts || {}).forEach(k => { if (!out.facts[k]) delete out.facts[k]; });
+  return parseSummary_(claude_(content, 4000));
+}
+
+/** 모델 응답에서 summary·facts를 꺼냅니다. 잘린 JSON이어도 문장만 최대한 살립니다. */
+function parseSummary_(text) {
+  const t = String(text || '').replace(/```(?:json)?/gi, '').trim();
+  const m = t.match(/\{[\s\S]*\}/);
+  let out = null;
+  if (m) { try { out = JSON.parse(m[0]); } catch (e) { out = null; } }
+  if (!out) out = { summary: pickStrings_(t, 'summary'), facts: {} };
+  out.summary = (Array.isArray(out.summary) ? out.summary : []).map(x => String(x).trim()).filter(Boolean).slice(0, 3);
+  if (!out.summary.length) out.summary = [t.replace(/[{}\[\]"]/g, ' ').replace(/\s+/g, ' ').slice(0, 120)];
+  out.facts = out.facts && typeof out.facts === 'object' ? out.facts : {};
+  Object.keys(out.facts).forEach(k => { if (!out.facts[k]) delete out.facts[k]; });
   return out;
+}
+function pickStrings_(t, key) {
+  const i = t.indexOf('"' + key + '"'); if (i < 0) return [];
+  const seg = t.slice(i).split(']')[0];
+  return (seg.match(/"((?:[^"\\]|\\.)*)"/g) || []).slice(1).map(x => x.slice(1, -1).replace(/\\"/g, '"'));
 }
 
 function fetchUrl_(url) {
@@ -244,6 +288,7 @@ function makeReport_(type, base) {
 ## 5. 시사점 및 검토 제안 — 시너지협의체에서 검토할 만한 건 2~3개와 담당 제안(회사명)
 ${type !== 'daily' ? '## 6. 기간 중 흐름 — 주간/월간 반복 주제, 정책 변화 추이' : ''}
 
+중복 금지: 같은 원문이나 같은 사안은 하나로 합쳐 한 절에만 쓰세요. 개별 부지·공고·입찰·매각 건은 '2. 사업정보', 정부 대책·제도·세제·시장 흐름은 '3. 시장·정책'에 씁니다. 한 자료에 두 성격이 섞여 있으면 주된 성격의 절에만 쓰고, 다른 절에서 다시 설명하지 마세요. '1. 핵심 요약'과 '5. 시사점'은 2·3절을 되풀이하지 말고 판단과 결론만 씁니다.
 규칙: 아래 자료에 없는 사실을 만들지 마세요. 자료가 없는 절은 "해당 기간 등록 자료 없음"이라고 쓰세요. 각 항목 끝에 출처를 [자료번호] 또는 기관명으로 붙이세요. 원문 링크가 있으면 [원문](링크)로 붙이세요.
 
 [각사 등록 자료 ${items.length}건]
