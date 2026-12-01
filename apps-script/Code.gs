@@ -114,6 +114,7 @@ function doPost(e) {
     if (b.action === 'adminAuth') return json_(Object.assign({ ok: true }, adminAuth_(b)));
     if (b.action === 'hideItem') { adminCheck_(b.token); updateRow_(b.id, { status: 'hidden' }); return json_({ ok: true }); }
     if (b.action === 'setRules') { adminCheck_(b.token); return json_({ ok: true, rules: setMolitRules_(b) }); }
+    if (b.action === 'meetDelete') { adminCheck_(b.token); return json_(Object.assign({ ok: true }, meetDelete_(b.id))); }
     if (b.action === 'meetInit') return json_(Object.assign({ ok: true }, meetInit_(b)));
     if (b.action === 'meetChunk') return json_(Object.assign({ ok: true }, meetChunk_(b)));
     if (b.action === 'meetAuth') return json_(Object.assign({ ok: true }, meetAuth_(b)));
@@ -439,6 +440,18 @@ function meetChunk_(b) {
   meetingSheet_().appendRow(CFG.MEETING_COLS.map(c => row[c] == null ? '' : row[c]));
   CacheService.getScriptCache().remove('up_' + b.uploadId);
   return { done: true, id: row.id };
+}
+
+/** 관리자: 회의자료 삭제. 목록에서 지우고 파일은 Drive 휴지통으로(30일 내 복구 가능). */
+function meetDelete_(id) {
+  const sh = meetingSheet_();
+  const v = sh.getDataRange().getValues();
+  const i = v.findIndex((r, k) => k > 0 && r[0] === id);
+  if (i < 0) throw new Error('자료를 찾을 수 없습니다.');
+  const fid = v[i][CFG.MEETING_COLS.indexOf('fileId')];
+  sh.deleteRow(i + 1);
+  if (fid) { try { DriveApp.getFileById(fid).setTrashed(true); } catch (e) { } }
+  return { deleted: id };
 }
 
 /** 패스워드 확인 → 1시간짜리 다운로드 토큰. 연속 오입력은 10분간 잠급니다. */

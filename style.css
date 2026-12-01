@@ -141,6 +141,7 @@ button.primary:disabled{opacity:.5;cursor:wait}
 .meet-title{font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .meet-sub{font-size:12px;color:var(--muted)}
 .meet-file .ghost{white-space:nowrap}
+.meet-file .hide-btn{margin-left:0}
 .lock-note{font-size:12px;color:var(--muted)}
 .modal{position:fixed;inset:0;background:rgba(20,30,50,.45);display:flex;align-items:center;justify-content:center;z-index:30}
 .modal-box{background:#fff;border-radius:12px;padding:20px;width:min(360px,90vw);box-shadow:0 10px 30px rgba(0,0,0,.2)}

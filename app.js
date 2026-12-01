@@ -512,11 +512,23 @@
             el("div", { class: "meet-main" }, el("div", { class: "meet-title", title: m.title }, m.title),
               el("div", { class: "meet-sub" }, [m.fileName, fmtSize(m.size), m.company, m.ts.replace("T", " ").slice(5, 16)].filter(Boolean).join(" · ")),
               m.memo ? el("div", { class: "meet-sub" }, m.memo) : null),
-            el("button", { class: "ghost", type: "button", onclick: ev => downloadMeeting(m, ev.currentTarget) }, "내려받기"));
+            el("button", { class: "ghost", type: "button", onclick: ev => downloadMeeting(m, ev.currentTarget) }, "내려받기"),
+            el("button", { class: "hide-btn admin-only", type: "button", title: "목록에서 지우고 파일은 Drive 휴지통으로 옮깁니다", onclick: ev => deleteMeeting(m, ev.currentTarget) }, "삭제"));
         })));
     });
   }
 
+  async function deleteMeeting(m, btn) {
+    if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "정말 삭제?"; setTimeout(() => { btn.classList.remove("arm"); btn.textContent = "삭제"; }, 4000); return; }
+    btn.disabled = true;
+    try {
+      await adminCall({ action: "meetDelete", id: m.id });
+      const row = btn.closest(".meet-file"), grp = row && row.parentElement;
+      if (row) row.remove();
+      if (grp && !grp.querySelector(".meet-file")) grp.remove();
+      toast("삭제했습니다. 파일은 Drive 휴지통에서 30일간 복구할 수 있습니다.");
+    } catch (e) { toast("삭제 실패: " + e.message); btn.disabled = false; }
+  }
   let pwResolve = null, pwAction = "meetAuth", pwKey = "sb_dl";
   function askPw(name, mode) {
     const admin = mode === "admin";
