@@ -173,3 +173,5 @@ body.admin button.admin-only{display:inline-block!important}
 .briefing-sources h3{font-size:14px;color:var(--navy)}
 .briefing-sources a{display:block;font-size:12px;margin:6px 0;overflow-wrap:anywhere}
 @media(max-width:600px){.daily-briefing{padding:14px}}
+.live-box{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin-right:auto;margin-left:10px}
+.briefing-title{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

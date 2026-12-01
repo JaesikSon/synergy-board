@@ -14,7 +14,18 @@ async function loadDailyBriefing() {
     title.textContent = data.title || "부동산 개발사업 Daily Briefing";
     const date = document.createElement("span");
     date.textContent = "기준일: " + (data.date || "미확인");
-    header.append(title, date);
+    // 자동 생성 상태: 마지막 생성이 26시간 안이면 가동중(매일 08:30 KST 생성)
+    const gen = Date.parse(data.generated_at || "");
+    const fresh = !isNaN(gen) && Date.now() - gen < 26 * 3600e3;
+    const live = document.createElement("span");
+    live.className = "auto-pill" + (fresh ? "" : " err");
+    const dot = document.createElement("span"); dot.className = "pulse";
+    live.append(dot, document.createTextNode(fresh ? "실시간 모니터링 가동중" : "자동 생성 지연 · 확인 필요"));
+    live.title = "GitHub에서 매일 08:30 자동으로 웹 검색 후 브리핑을 생성합니다";
+    const left = document.createElement("div"); left.className = "briefing-title";
+    left.append(title, live);
+    date.textContent += " · 매일 08:30 자동 생성";
+    header.append(left, date);
     const body = document.createElement("div");
     body.className = "briefing-body";
     body.textContent = data.content;
@@ -40,7 +51,12 @@ async function loadDailyBriefing() {
       container.append(sources);
     }
   } catch (error) {
-    container.textContent = "등록된 일일 브리핑이 없습니다. 자동 생성 후 표시됩니다.";
+    container.replaceChildren();
+    const live = document.createElement("span");
+    live.className = "auto-pill err";
+    const dot = document.createElement("span"); dot.className = "pulse";
+    live.append(dot, document.createTextNode("브리핑 대기 · 확인 필요"));
+    container.append(live, document.createTextNode(" 등록된 일일 브리핑이 없습니다. 자동 생성 후 표시됩니다."));
     console.warn("Daily briefing unavailable:", error);
   }
 }

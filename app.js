@@ -302,10 +302,24 @@
     if (!gongoPromise) gongoPromise = fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json()).then(j => {
       const all = (j.items || []).filter(i => i.kind !== "결과");
       gongoAllCount = all.length; gongoUpdated = j.updated || "-";
+      setGongoLive(j);
       gongo = all.filter(pass).map(withArea).filter(bigEnough);
       return gongo;
     }).catch(e => { gongoPromise = null; throw e; });
     return gongoPromise;
+  }
+  // 공고보드(GitHub Actions) 수집 연결 상태: 마지막 수집 시각이 16시간 안이면 가동중
+  const GONGO_RUNS = ["08:00", "14:00", "18:00"];
+  function setGongoLive(j) {
+    const pill = $("#gongo-live"), sub = $("#gongo-live-sub"); if (!pill) return;
+    const t = Date.parse(String(j && j.updated || "").replace(" ", "T") + ":00+09:00");
+    const fresh = !isNaN(t) && Date.now() - t < 16 * 3600e3;
+    pill.classList.toggle("err", !fresh);
+    pill.lastChild.textContent = fresh ? "실시간 모니터링 가동중" : "수집 지연 · 확인 필요";
+    const n = new Date(), hm = `${pad(n.getHours())}:${pad(n.getMinutes())}`;
+    const next = GONGO_RUNS.find(x => x > hm) || "내일 " + GONGO_RUNS[0];
+    if (sub) sub.textContent = `최근 수집 ${isNaN(t) ? "-" : String(j.updated).slice(5)} · 다음 ${next} (매일 08·14·18시)`;
+    pill.title = "공고보드(GitHub)에서 LH·지방공사 공고를 매일 3회 자동 수집합니다";
   }
   async function loadGongo() {
     $("#gongo-link").href = CFG.GONGO_SITE;
@@ -314,7 +328,10 @@
       const sidos = [...new Set(gongo.map(i => i.sido).filter(Boolean))].sort();
       sidos.forEach(s => $("#g-sido").append(el("option", { value: s }, s)));
       renderGongo();
-    } catch (e) { $("#gongo-meta").textContent = "공고보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요."; }
+    } catch (e) {
+      $("#gongo-meta").textContent = "공고보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요.";
+      const pill = $("#gongo-live"); if (pill) { pill.classList.add("err"); pill.lastChild.textContent = "연결 끊김 · 확인 필요"; }
+    }
   }
   async function loadArchive() {
     if (gongoArchive) return gongoArchive;
