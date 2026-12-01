@@ -20,7 +20,12 @@ const CFG = {
   GONGO_CATS: ['주상복합·복합', '공동주택', '민관합동 공모'],
   GONGO_MIN_PYEONG: 1500,
   CATEGORY: { biz: '사업정보', policy: '시장·정책' },
-  MAX_TEXT: 60000
+  MAX_TEXT: 60000,
+  // 국토교통부 보도자료 자동수집
+  MOLIT_RSS: 'https://www.molit.go.kr/dev/board/board_rss.jsp?rss_id=NEWS',
+  MOLIT_COMPANY: '국토교통부(자동)',
+  MOLIT_HOURS: [[9, 0], [13, 0], [16, 30]],
+  CLASSIFY_MODEL: 'claude-haiku-5-5'
 };
 
 // ---------------- 설정·준비 ----------------
@@ -41,6 +46,8 @@ function setup() {
     setProp_('SHEET_ID', ss.getId());
   }
   scheduleNext_();
+  ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'molitJob').forEach(t => ScriptApp.deleteTrigger(t));
+  CFG.MOLIT_HOURS.forEach(([h, m]) => ScriptApp.newTrigger('molitJob').timeBased().everyDays(1).atHour(h).nearMinute(m).create());
   const miss = ['CLAUDE_API_KEY'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
@@ -57,7 +64,8 @@ function tsStr_(v) { return v instanceof Date ? fmt_(v, "yyyy-MM-dd'T'HH:mm:ss")
 function parse_(s, def) { try { return s ? JSON.parse(s) : def; } catch (e) { return def; } }
 function pubItem_(r) {
   return { id: r.id, ts: tsStr_(r.ts), date: dateStr_(r.date), company: r.company, category: r.category, title: r.title, memo: r.memo,
-    url: r.url, fileName: r.fileName, fileUrl: r.fileUrl, status: r.status, summary: parse_(r.summary, []), facts: parse_(r.facts, {}) };
+    url: r.url, fileName: r.fileName, fileUrl: r.fileUrl, status: r.status, summary: parse_(r.summary, []), facts: parse_(r.facts, {}),
+    auto: r.company === CFG.MOLIT_COMPANY };
 }
 
 // ---------------- 웹 앱 ----------------
@@ -70,6 +78,9 @@ function doGet(e) {
       const fromStr = fmt_(from, 'yyyy-MM-dd');
       const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= fromStr).sort((a, b) => b.ts.localeCompare(a.ts));
       return json_({ ok: true, items });
+    }
+    if (p.action === 'auto') {
+      return json_({ ok: true, auto: parse_(prop_('MOLIT_STATUS'), null), schedule: CFG.MOLIT_HOURS.map(([h, m]) => (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m) });
     }
     if (p.action === 'reports') {
       const reports = rows_(CFG.REPORTS, CFG.REPORT_COLS).map(r => ({ id: r.id, type: r.type, period: r.period, created: tsStr_(r.created) }))
@@ -236,12 +247,12 @@ function fetchUrl_(url) {
   } catch (e) { return { type: 'text', text: `원문 링크(${url})를 열지 못했습니다.` }; }
 }
 
-function claude_(content, maxTokens) {
+function claude_(content, maxTokens, model) {
   const key = prop_('CLAUDE_API_KEY'); if (!key) throw new Error('CLAUDE_API_KEY가 없습니다.');
   const res = UrlFetchApp.fetch('https://api.anthropic.com/v1/messages', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     headers: { 'x-api-key': key, 'anthropic-version': '2023-06-01' },
-    payload: JSON.stringify({ model: prop_('MODEL', CFG.DEFAULT_MODEL), max_tokens: maxTokens || 2000, messages: [{ role: 'user', content }] })
+    payload: JSON.stringify({ model: model || prop_('MODEL', CFG.DEFAULT_MODEL), max_tokens: maxTokens || 2000, messages: [{ role: 'user', content }] })
   });
   const j = JSON.parse(res.getContentText());
   if (res.getResponseCode() >= 300) throw new Error('Claude API 오류: ' + (j.error && j.error.message || res.getResponseCode()));
@@ -324,6 +335,99 @@ function gongoFor_(p, type) {
       return isNew || (type === 'daily' && closing);
     }).map(x => ({ org: x.ot || x.src || x.org, cat: x.cat, title: x.title, sido: x.sido, py: x._py == null ? '미확인' : Math.round(x._py) + '평', posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
   } catch (e) { return []; }
+}
+
+// ---------------- 국토교통부 보도자료 자동수집 ----------------
+/** 평일 09:00·13:00·16:30 전후 실행: RSS 새 글 → 관련성 판단 → PDF 요약 → 목록 등록 */
+function molitJob() {
+  const now = new Date(); if (!isWeekday_(now)) return;
+  const st = { lastRun: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"), checked: 0, relevant: 0, added: 0, ok: true, error: '' };
+  try {
+    ensureHeader_();
+    const xml = UrlFetchApp.fetch(CFG.MOLIT_RSS, { muteHttpExceptions: true, followRedirects: true });
+    if (xml.getResponseCode() >= 400) throw new Error('RSS 접속 실패 ' + xml.getResponseCode());
+    const items = parseRss_(xml.getContentText());
+    const seen = parse_(prop_('MOLIT_SEEN'), []);
+    const fresh = items.filter(i => seen.indexOf(i.link) < 0);
+    st.checked = fresh.length;
+    fresh.forEach(i => {
+      try {
+        if (findDuplicate_('', i.link)) return;
+        const c = classifyMolit_(i.title);
+        if (!c.relevant) return;
+        st.relevant++;
+        if (addMolitItem_(i, c.category)) st.added++;
+      } catch (e) { console.error(e); st.error = String(e.message || e).slice(0, 200); }
+      finally { seen.push(i.link); }
+    });
+    setProp_('MOLIT_SEEN', JSON.stringify(seen.slice(-300)));
+  } catch (e) { st.ok = false; st.error = String(e.message || e).slice(0, 200); }
+  const prev = parse_(prop_('MOLIT_STATUS'), {});
+  const today = fmt_(now, 'yyyy-MM-dd');
+  st.todayAdded = (prev.lastRun && prev.lastRun.slice(0, 10) === today ? (prev.todayAdded || 0) : 0) + st.added;
+  setProp_('MOLIT_STATUS', JSON.stringify(st));
+  Logger.log(JSON.stringify(st));
+}
+
+function parseRss_(xml) {
+  const out = [];
+  (xml.match(/<item>[\s\S]*?<\/item>/g) || []).forEach(b => {
+    const g = tag => { const m = b.match(new RegExp('<' + tag + '>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</' + tag + '>')); return m ? m[1].trim() : ''; };
+    const link = g('link').replace(/&#38;|&amp;/g, '&').replace(/&src=.*$/, '');
+    out.push({ title: g('title'), link, date: g('dc:date') });
+  });
+  return out.filter(i => i.title && i.link);
+}
+
+/** 개발회사 관점 관련성 판단(저가 모델). 장관동정 등은 바로 제외 */
+function classifyMolit_(title) {
+  if (/^\s*\[(장관동정|차관동정|인사|채용)\]/.test(title)) return { relevant: false };
+  const prompt = `부동산 개발회사(공동주택·주상복합·오피스·데이터센터·물류·호텔 개발, 택지 매입, PF 투자) 실무자에게 아래 국토교통부 보도자료가 업무상 필요한지 판단하세요.
+필요: 주택공급·택지·공공주택·재건축재개발·도시개발·도시계획·PF·분양·미분양·부동산 세제·건축규제·부동산 시장동향·지가·건설산업 제도·데이터센터/물류/호텔 관련 제도
+불필요: 교통·철도·항공·도로 운영, 행사·홍보, 안전점검, 인사, 일반 생활정보
+제목: ${title}
+JSON 하나만 출력: {"relevant":true|false,"category":"policy"|"biz"}  (특정 부지·택지 공급공고면 biz, 그 외 정책·제도·시장이면 policy)`;
+  const t = claude_([{ type: 'text', text: prompt }], 200, prop_('CLASSIFY_MODEL', CFG.CLASSIFY_MODEL));
+  const m = t.match(/\{[\s\S]*?\}/);
+  try { const j = JSON.parse(m[0]); return { relevant: !!j.relevant, category: j.category === 'biz' ? 'biz' : 'policy' }; }
+  catch (e) { return { relevant: /주택|택지|분양|재건축|재개발|도시|부동산|PF|지가|건축|세제|공급/.test(title), category: 'policy' }; }
+}
+
+function addMolitItem_(i, category) {
+  const page = UrlFetchApp.fetch(i.link, { muteHttpExceptions: true, followRedirects: true });
+  if (page.getResponseCode() >= 400) throw new Error('보도자료 페이지 접속 실패');
+  const html = page.getContentText();
+  let pdfUrl = '';
+  const hrefs = html.match(/href="([^"]+)"/g) || [];
+  for (const h of hrefs) {
+    const u = h.slice(6, -1).replace(/&amp;/g, '&');
+    if (/\.pdf($|[&"])/i.test(decodeURIComponent(u.replace(/\+/g, ' ')))) { pdfUrl = u.startsWith('http') ? u : 'https://www.molit.go.kr' + u; break; }
+  }
+  let blob = null, fileName = '', fileId = '', fileUrl = '', hash = '';
+  if (pdfUrl) {
+    const r = UrlFetchApp.fetch(pdfUrl, { muteHttpExceptions: true, followRedirects: true });
+    if (r.getResponseCode() < 400 && r.getBlob().getBytes().length > 1000) {
+      fileName = decodeURIComponent((pdfUrl.match(/fileName=([^&]+)/i) || pdfUrl.match(/FileName=([^&]+)/i) || ['', 'molit.pdf'])[1].replace(/\+/g, ' '));
+      blob = r.getBlob().setContentType('application/pdf').setName(fileName);
+      hash = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, blob.getBytes()).map(x => ((x + 256) % 256).toString(16).padStart(2, '0')).join('');
+      if (findDuplicate_(hash, '')) return false;
+      const f = dayFolder_(new Date()).createFile(blob).setName(`[국토교통부] ${fileName}`);
+      try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { }
+      fileId = f.getId(); fileUrl = f.getUrl();
+    }
+  }
+  const now = new Date();
+  const id = fmt_(now, 'yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 6);
+  const row = { id, ts: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"), date: fmt_(now, 'yyyy-MM-dd'), company: CFG.MOLIT_COMPANY, category,
+    title: i.title, memo: '국토교통부 보도자료 자동수집 (' + (i.date || '').slice(0, 16) + ')', url: i.link, fileName, fileId, fileUrl,
+    status: 'pending', summary: '[]', facts: '{}', hash };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { sheet_(CFG.ITEMS).appendRow(CFG.ITEM_COLS.map(c => row[c])); } finally { lock.releaseLock(); }
+  try {
+    const sres = summarizeItem_({ category, company: CFG.MOLIT_COMPANY, title: i.title, memo: '', url: blob ? '' : i.link, file: { name: fileName } }, blob);
+    updateRow_(id, { status: 'done', summary: JSON.stringify(sres.summary || []), facts: JSON.stringify(sres.facts || {}) });
+  } catch (e) { updateRow_(id, { status: 'error' }); }
+  return true;
 }
 
 // ---------------- 자동 실행 ----------------

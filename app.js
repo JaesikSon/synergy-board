@@ -90,8 +90,9 @@
     return el("div", { class: "item" },
       el("div", { class: "item-head" },
         el("span", { class: "badge " + (it.category === "policy" ? "policy" : "biz") }, catName(it.category)),
+        it.auto ? el("span", { class: "auto-pill sm" }, el("span", { class: "pulse" }), "자동수집") : null,
         el("span", { class: "item-title" }, it.title || "(제목 없음)"),
-        el("span", { class: "item-meta" }, `${it.company || ""} · ${(it.ts || "").replace("T", " ").slice(0, 16)}`)
+        el("span", { class: "item-meta" }, `${it.auto ? "국토교통부" : (it.company || "")} · ${(it.ts || "").replace("T", " ").slice(0, 16)}`)
       ),
       it.memo ? el("div", { class: "muted small" }, it.memo) : null,
       it.status === "pending" ? el("div", { class: "muted small" }, "AI 요약 작성 중…") : null,
@@ -123,6 +124,27 @@
       const st = mine.length ? el("span", { class: "badge ok" }, "등록") : el("span", { class: "badge " + (past ? "no" : "wait") }, past ? "미등록" : "대기");
       tb.append(el("tr", null, el("td", null, c), el("td", { class: "c" }, String(b)), el("td", { class: "c" }, String(p)), el("td", { class: "c" }, st)));
     });
+    // 국토교통부 보도자료 자동수집 줄
+    const autoItems = items.filter(i => i.auto);
+    const ab = autoItems.filter(i => i.category === "biz").length, ap = autoItems.filter(i => i.category === "policy").length;
+    const autoCell = el("td", { class: "c" }, el("span", { class: "auto-pill" }, el("span", { class: "pulse" }), "자동수집"));
+    const autoRow = el("tr", { class: "auto-row" },
+      el("td", null, el("div", { class: "auto-name" }, "국토교통부 보도자료"), el("div", { class: "auto-sub", id: "auto-sub" }, "확인 중…")),
+      el("td", { class: "c" }, String(ab)), el("td", { class: "c" }, String(ap)), autoCell);
+    tb.append(autoRow);
+    try {
+      const a = await apiGet({ action: "auto" });
+      const st = a.auto, sched = a.schedule || [];
+      const nowHM = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const next = sched.find(t => t > nowHM) || (sched[0] ? "내일 " + sched[0] : "");
+      const sub = $("#auto-sub");
+      if (!st) { sub.textContent = `첫 확인 예정 ${next}`; }
+      else {
+        const last = (st.lastRun || "").slice(11, 16);
+        sub.textContent = `최근 확인 ${last} · 다음 ${next}`;
+        if (!st.ok) { autoCell.replaceChildren(el("span", { class: "auto-pill err" }, el("span", { class: "pulse" }), "확인 필요")); sub.title = st.error || ""; }
+      }
+    } catch (e) { $("#auto-sub").textContent = "상태를 불러오지 못했습니다"; }
     renderItems($("#today-items"), items, API ? "오늘 올라온 자료가 아직 없습니다." : "보드 저장소 연결 후 표시됩니다.");
     const lr = $("#latest-report");
     try {
