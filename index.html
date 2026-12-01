@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>시너지협의체 정보공유 보드</title>
 <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
-<link rel="stylesheet" href="style.css?v=8">
+<link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 <header class="top">
@@ -33,6 +33,7 @@
 
   <!-- 오늘 현황 -->
   <section id="tab-today" class="panel">
+    <div id="daily-briefing" class="card daily-briefing" aria-live="polite">일일 브리핑을 불러오는 중입니다.</div>
     <div class="grid2">
       <div class="card">
         <h2>오늘 종합</h2>
@@ -210,5 +211,6 @@
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="config.js?v=4"></script>
 <script src="app.js?v=13"></script>
+<script src="briefing.js?v=2"></script>
 </body>
 </html>

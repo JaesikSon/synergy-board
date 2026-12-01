@@ -162,3 +162,14 @@ body.admin button.admin-only{display:inline-block!important}
 @media (max-width:700px){.rules{grid-template-columns:1fr}}
 .hide-btn{margin-left:6px;background:#fff;border:1px solid #f0b8b3;color:var(--bad);border-radius:6px;padding:2px 10px;font:inherit;font-size:12px;cursor:pointer}
 .hide-btn.arm{background:var(--bad);color:#fff;border-color:var(--bad)}
+
+/* 부동산 개발사업 일일 브리핑 */
+.daily-briefing{padding:20px 22px}
+.briefing-header{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:8px;border-bottom:2px solid var(--tint);padding-bottom:12px;margin-bottom:16px}
+.daily-briefing .briefing-header h2{font-size:19px;margin:0;color:var(--navy)}
+.briefing-header span{font-size:12px;color:var(--muted)}
+.briefing-body{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13.5px;line-height:1.8}
+.briefing-sources{border-top:1px solid var(--line);margin-top:20px;padding-top:12px}
+.briefing-sources h3{font-size:14px;color:var(--navy)}
+.briefing-sources a{display:block;font-size:12px;margin:6px 0;overflow-wrap:anywhere}
+@media(max-width:600px){.daily-briefing{padding:14px}}
