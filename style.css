@@ -86,3 +86,5 @@ button.primary:disabled{opacity:.5;cursor:wait}
 .filters select,.filters input{display:block;margin-top:4px;padding:6px 8px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff;min-width:120px}
 .filters .grow input{width:100%}
 @media (max-width:600px){.sub{display:none}.top h1{font-size:17px}.clock{font-size:12px}}
+.tbl th,.tbl td.c{white-space:nowrap}
+#gongo-table td:nth-child(2){min-width:220px}
