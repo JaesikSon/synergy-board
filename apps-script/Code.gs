@@ -5,7 +5,7 @@
  *  - 보드 홈페이지에서 올린 자료(파일·링크·본문)를 Google Drive·Sheets에 저장
  *  - 올릴 때마다 Claude API로 3줄 요약 + 핵심항목 추출
  *  - 평일 17:30 일간 보고서, 금요일 주간, 월 마지막 평일 월간 보고서 자동 작성
- *  - 평일 아침(08:30 전) 최신 보고서를 메일로 공지
+ *    (보고서는 보드 '보고서' 탭에서 열람)
  *
  * 처음 한 번: 스크립트 속성 입력 → setup() 실행 → 웹 앱 배포. 자세한 순서는 apps-script/설치안내.md
  */
@@ -39,8 +39,7 @@ function setup() {
   }
   ScriptApp.getProjectTriggers().forEach(t => ScriptApp.deleteTrigger(t));
   ScriptApp.newTrigger('eveningJob').timeBased().everyDays(1).atHour(17).nearMinute(30).create();
-  ScriptApp.newTrigger('morningJob').timeBased().everyDays(1).atHour(8).nearMinute(10).create();
-  const miss = ['CLAUDE_API_KEY', 'UPLOAD_CODE', 'MAIL_TO', 'BOARD_URL'].filter(k => !prop_(k));
+  const miss = ['CLAUDE_API_KEY', 'UPLOAD_CODE'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
 }
@@ -285,46 +284,8 @@ function eveningJob() {
   if (isLastWeekdayOfMonth_(d)) makeReport_('monthly', d);
 }
 
-/** 매일 08:00~08:20 실행: 최신 보고서를 메일로 공지 */
-function morningJob() {
-  const d = new Date(); if (!isWeekday_(d)) return;
-  const to = prop_('MAIL_TO'); if (!to) return;
-  const reps = rows_(CFG.REPORTS, CFG.REPORT_COLS).sort((a, b) => tsStr_(b.created).localeCompare(tsStr_(a.created)));
-  const daily = reps.find(r => r.type === 'daily'); if (!daily) return;
-  const extra = reps.filter(r => r.type !== 'daily' && tsStr_(r.created) >= tsStr_(daily.created).slice(0, 10));
-  const board = prop_('BOARD_URL', '');
-  const html = [daily].concat(extra).map(r => mdToHtml_(r.markdown)).join('<hr>') +
-    (board ? `<p style="margin-top:20px">자료 올리기·전체 보고서: <a href="${board}">${board}</a></p>` : '');
-  MailApp.sendEmail({ to, subject: `[시너지협의체] 정보 보고 ${daily.period}`, htmlBody: `<div style="font-family:'Malgun Gothic',sans-serif;font-size:14px;line-height:1.6">${html}</div>`, name: '시너지협의체 정보공유 보드' });
-}
-
-/** 수동 실행용: 오늘 일간 보고서를 지금 만들고 메일 미리보기를 나에게 보냅니다. */
+/** 수동 실행용: 오늘 일간 보고서를 지금 만들어 봅니다. 결과는 보드 '보고서' 탭과 실행 로그에서 확인합니다. */
 function testNow() {
   const r = makeReport_('daily', new Date());
-  MailApp.sendEmail({ to: Session.getActiveUser().getEmail(), subject: '[테스트] ' + r.label, htmlBody: mdToHtml_(r.markdown) });
-}
-
-function mdToHtml_(md) {
-  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-  const inline = s => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
-  const out = []; let list = false, table = null;
-  const flush = () => { if (list) { out.push('</ul>'); list = false; } if (table) { out.push('<table style="border-collapse:collapse;width:100%">' + table.join('') + '</table>'); table = null; } };
-  String(md || '').split('\n').forEach(line => {
-    const t = line.trim();
-    if (/^\|/.test(t)) {
-      if (/^\|[\s:|-]+\|$/.test(t)) return;
-      const cells = t.replace(/^\||\|$/g, '').split('|');
-      if (!table) { if (list) { out.push('</ul>'); list = false; } table = []; table.push('<tr>' + cells.map(c => `<th style="background:#DEEBF7;border:1px solid #ccc;padding:4px">${inline(c.trim())}</th>`).join('') + '</tr>'); }
-      else table.push('<tr>' + cells.map(c => `<td style="border:1px solid #ccc;padding:4px">${inline(c.trim())}</td>`).join('') + '</tr>');
-      return;
-    }
-    if (table) flush();
-    let m;
-    if ((m = t.match(/^(#{1,3})\s+(.*)/))) { flush(); const n = m[1].length; out.push(`<h${n} style="color:#1F4E79">${inline(m[2])}</h${n}>`); }
-    else if ((m = t.match(/^[-*]\s+(.*)/))) { if (!list) { out.push('<ul>'); list = true; } out.push(`<li>${inline(m[1])}</li>`); }
-    else if (!t) flush();
-    else { flush(); out.push(`<p>${inline(t)}</p>`); }
-  });
-  flush();
-  return out.join('\n');
+  Logger.log(r.markdown);
 }
