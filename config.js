@@ -8,6 +8,7 @@ window.BOARD_CONFIG = {
     { id: "policy", name: "시장·정책", hint: "공급대책, 세제대책, 시장동향 등" }
   ],
   GONGO_URL: "https://jaesikson.github.io/gongo-board/data/notices.json",
+  GONGO_ARCHIVE_URL: "https://jaesikson.github.io/gongo-board/data/archive.json",
   GONGO_SITE: "https://jaesikson.github.io/gongo-board/",
   // 공공택지 공고 필터: 용지유형(공고보드 분류)과 최소 대지면적(평). 면적이 없는 공고는 '면적 미확인'으로 표시
   GONGO_CATS: ["주상복합·복합", "공동주택", "민관합동 공모"],

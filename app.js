@@ -232,43 +232,85 @@
   }
 
   // ---------- 공공택지 공고 ----------
-  let gongo = [];
-  async function loadGongo() {
-    $("#gongo-link").href = CFG.GONGO_SITE;
-    try {
-      const j = await fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json());
-      const all = (j.items || []).filter(i => i.kind !== "결과");
-      gongo = all.filter(i => (CFG.GONGO_CATS || []).includes(i.cat)).map(i => Object.assign({}, i, { _py: siteArea(i) }))
-        .filter(i => i._py == null || i._py >= (CFG.GONGO_MIN_PYEONG || 0));
-      $("#gongo-meta").textContent = `공고보드 갱신: ${j.updated || "-"} · ${(CFG.GONGO_CATS || []).join("·")} 중 대지면적 ${Number(CFG.GONGO_MIN_PYEONG || 0).toLocaleString()}평 이상 ${gongo.length}건 (전체 ${all.length}건)`;
-      const sidos = [...new Set(gongo.map(i => i.sido).filter(Boolean))].sort();
-      sidos.forEach(s => $("#g-sido").append(el("option", { value: s }, s)));
-      renderGongo();
-    } catch (e) { $("#gongo-meta").textContent = "공고보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요."; }
-  }
+  let gongo = [], gongoArchive = null, gongoAllCount = 0, gongoUpdated = "-";
+  const pass = i => (CFG.GONGO_CATS || []).includes(i.cat);
   // 대지면적(평): 필지 목록이 있으면 가장 큰 필지, 없으면 공고 면적. 둘 다 없으면 null(면적 미확인)
   function siteArea(i) {
     const plots = ((i.sum && i.sum.plots) || []).map(p => Number(p.area)).filter(n => n > 0);
     const m2 = plots.length ? Math.max(...plots) : (Number(i.area) > 0 ? Number(i.area) : null);
     return m2 == null ? null : m2 / 3.305785;
   }
-  function renderGongo() {
+  const bigEnough = i => i._py == null || i._py >= (CFG.GONGO_MIN_PYEONG || 0);
+  const withArea = i => Object.assign({}, i, { _py: siteArea(i) });
+  // 마감 시각: '2026-12-18 16:00'은 그 시각, 날짜만 있으면 그날 23:59
+  function endTime(i) {
+    const e = String(i.end || "").trim(); if (!e) return null;
+    const t = Date.parse(e.length > 10 ? e.replace(" ", "T") : e + "T23:59:59");
+    return isNaN(t) ? null : t;
+  }
+  const isClosed = i => { const t = endTime(i); return t != null && t < Date.now(); };
+
+  async function loadGongo() {
+    $("#gongo-link").href = CFG.GONGO_SITE;
+    try {
+      const j = await fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json());
+      const all = (j.items || []).filter(i => i.kind !== "결과");
+      gongoAllCount = all.length; gongoUpdated = j.updated || "-";
+      gongo = all.filter(pass).map(withArea).filter(bigEnough);
+      const sidos = [...new Set(gongo.map(i => i.sido).filter(Boolean))].sort();
+      sidos.forEach(s => $("#g-sido").append(el("option", { value: s }, s)));
+      renderGongo();
+    } catch (e) { $("#gongo-meta").textContent = "공고보드 데이터를 불러오지 못했습니다. 잠시 후 다시 시도하세요."; }
+  }
+  async function loadArchive() {
+    if (gongoArchive) return gongoArchive;
+    try {
+      const a = await fetch(CFG.GONGO_ARCHIVE_URL + "?t=" + Date.now()).then(r => r.json());
+      gongoArchive = (a.items || []).filter(pass).map(withArea).filter(bigEnough);
+    } catch (e) { gongoArchive = []; }
+    return gongoArchive;
+  }
+  function resultText(i) {
+    const r = i.res; if (!r || typeof r !== "object") return "";
+    const parts = [r.stat];
+    if (r.amt) parts.push(`${(Number(r.amt) / 1e8).toLocaleString(undefined, { maximumFractionDigits: 1 })}억`);
+    if (r.rate) parts.push(`${r.rate}%`);
+    return parts.filter(Boolean).join(" ");
+  }
+  async function renderGongo() {
     const view = $("#g-view").value, sido = $("#g-sido").value;
-    const today = ymd(new Date());
+    const today = ymd(new Date()), now = Date.now();
     const add = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return ymd(x); };
-    let list = gongo.filter(i => !sido || i.sido === sido);
-    if (view === "new") list = list.filter(i => (i.first_seen || i.posted || "").slice(0, 10) >= add(today, -3));
-    else if (view === "soon") list = list.filter(i => i.end && i.end >= today && i.end <= add(today, 7));
-    else list = list.filter(i => !i.end || i.end >= today);
-    list.sort((a, b) => view === "new" ? String(b.first_seen || b.posted).localeCompare(String(a.first_seen || a.posted)) : String(a.end || "9").localeCompare(String(b.end || "9")));
-    const tb = $("#gongo-table tbody"); tb.replaceChildren();
+    const tb = $("#gongo-table tbody");
+    const crit = `${(CFG.GONGO_CATS || []).join("·")} · 대지 ${Number(CFG.GONGO_MIN_PYEONG || 0).toLocaleString()}평 이상`;
+    let list;
+    if (view === "closed") {
+      tb.replaceChildren(el("tr", null, el("td", { colspan: "8", class: "c muted" }, "불러오는 중…")));
+      const arch = await loadArchive();
+      const seen = new Set(arch.map(i => i.id));
+      list = arch.concat(gongo.filter(i => isClosed(i) && !seen.has(i.id)));
+      const ct = i => String(i.closed || i.end || "");
+      list.sort((a, b) => ct(b).localeCompare(ct(a)));
+      $("#gongo-meta").textContent = `마감·종료 공고(최근 90일) · ${crit}`;
+    } else {
+      list = gongo.filter(i => !isClosed(i));
+      if (view === "new") list = list.filter(i => (i.first_seen || i.posted || "").slice(0, 10) >= add(today, -3));
+      else if (view === "soon") list = list.filter(i => { const t = endTime(i); return t != null && t <= now + 7 * 864e5; });
+      list.sort((a, b) => view === "new" ? String(b.first_seen || b.posted).localeCompare(String(a.first_seen || a.posted)) : String(a.end || "9").localeCompare(String(b.end || "9")));
+      $("#gongo-meta").textContent = `공고보드 갱신: ${gongoUpdated} · ${crit} · 진행 중 ${gongo.filter(i => !isClosed(i)).length}건 (공고보드 전체 ${gongoAllCount}건)`;
+    }
+    if (sido) list = list.filter(i => i.sido === sido);
+    tb.replaceChildren();
     if (!list.length) { tb.append(el("tr", null, el("td", { colspan: "8", class: "c muted" }, "해당 공고가 없습니다."))); return; }
     list.forEach(i => {
       const u = safeUrl(i.url);
+      const endCell = view === "closed"
+        ? el("td", { class: "c" }, (i.closed || i.end || "-").slice(0, 10), resultText(i) ? el("div", { class: "muted small" }, resultText(i)) : null)
+        : el("td", { class: "c" }, i.end || "-");
       tb.append(el("tr", null,
         el("td", { class: "c" }, i.ot || i.src || ""), el("td", { class: "c" }, i.cat || ""), el("td", null, i.title || ""), el("td", { class: "c" }, i.sido || ""),
         el("td", { class: "c" }, i._py == null ? el("span", { class: "muted" }, "미확인") : Math.round(i._py).toLocaleString()),
-        el("td", { class: "c" }, i.posted || ""), el("td", { class: "c" }, i.end || "-"),
+        el("td", { class: "c" }, i.posted || ""), endCell,
         el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : "")));
     });
   }
