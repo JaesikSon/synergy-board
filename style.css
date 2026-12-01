@@ -101,3 +101,13 @@ button.primary:disabled{opacity:.5;cursor:wait}
 .auto-pill.err .pulse{background:var(--bad)}
 @keyframes pulse{0%{transform:scale(1);opacity:.7}100%{transform:scale(2.6);opacity:0}}
 @media (prefers-reduced-motion:reduce){.pulse::after{animation:none}}
+
+/* 공고에서 불러오기 */
+.pick-box{background:#f2f8f4;border:1px solid #cfe6d7;border-radius:10px;padding:14px;margin:12px 0 6px}
+.pick-head{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pick-title{font-weight:700;color:#0b6b3a;white-space:nowrap}
+.pick-head input{flex:1;min-width:200px;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+.pick-row{display:flex;gap:8px;margin:10px 0 6px}
+.pick-row select{flex:1;min-width:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;font:inherit;background:#fff}
+.pick-row .ghost{background:#fff}
+.picked{display:inline-flex;align-items:center;gap:6px;background:#e3f6ea;color:#0b6b3a;border-radius:6px;padding:4px 10px;font-size:12.5px;font-weight:600;margin-top:4px}

@@ -187,7 +187,7 @@
         if (f.remember.checked) store("sb_company", sel.value); else store("sb_company", null);
         out.append(el("div", { class: "result-ok" }, "등록했습니다."), itemCard(r.item));
         const keepCo = sel.value;
-        f.reset(); sel.value = keepCo;
+        f.reset(); sel.value = keepCo; $("#pick-result").replaceChildren();
         loaded.today = false; loaded.items = false;
       } catch (e) {
         out.append(el("div", { class: "result-err" }, e.message === "NO_API" ? "보드 저장소가 아직 연결되지 않았습니다." : "등록 실패: " + e.message));
@@ -283,13 +283,20 @@
   }
   const isClosed = i => { const t = endTime(i); return t != null && t < Date.now(); };
 
-  async function loadGongo() {
-    $("#gongo-link").href = CFG.GONGO_SITE;
-    try {
-      const j = await fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json());
+  let gongoPromise = null;
+  function fetchGongo() {
+    if (!gongoPromise) gongoPromise = fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json()).then(j => {
       const all = (j.items || []).filter(i => i.kind !== "결과");
       gongoAllCount = all.length; gongoUpdated = j.updated || "-";
       gongo = all.filter(pass).map(withArea).filter(bigEnough);
+      return gongo;
+    }).catch(e => { gongoPromise = null; throw e; });
+    return gongoPromise;
+  }
+  async function loadGongo() {
+    $("#gongo-link").href = CFG.GONGO_SITE;
+    try {
+      await fetchGongo();
       const sidos = [...new Set(gongo.map(i => i.sido).filter(Boolean))].sort();
       sidos.forEach(s => $("#g-sido").append(el("option", { value: s }, s)));
       renderGongo();
@@ -350,9 +357,75 @@
   $("#g-view").addEventListener("change", renderGongo);
   $("#g-sido").addEventListener("change", renderGongo);
 
+  // ---------- 자료 올리기: 공공택지 공고에서 불러오기 ----------
+  let pickList = [];
+  const fmtWon = v => { const n = Number(v); return n > 0 ? (n >= 1e8 ? `${(n / 1e8).toLocaleString(undefined, { maximumFractionDigits: 1 })}억원` : `${n.toLocaleString()}원`) : ""; };
+  const pyStr = m2 => { const n = Number(m2); return n > 0 ? `${Math.round(n).toLocaleString()}㎡(${Math.round(n / 3.305785).toLocaleString()}평)` : ""; };
+  function pickLabel(i) {
+    const end = i.end ? `마감 ${String(i.end).slice(5, 10)}` : "마감 미정";
+    const py = i._py == null ? "면적 미확인" : `${Math.round(i._py).toLocaleString()}평`;
+    return `[${end}] ${i.title} · ${i.ot || i.org || ""} · ${py}`;
+  }
+  function renderPick() {
+    const q = $("#pick-q").value.trim().toLowerCase();
+    const sel = $("#pick-sel");
+    const list = pickList.filter(i => !q || [i.title, i.org, i.ot, i.sido, i.addr, i.cat].join(" ").toLowerCase().includes(q));
+    sel.replaceChildren(el("option", { value: "" }, `공고 선택 (${list.length}건)`));
+    list.forEach(i => sel.append(el("option", { value: i.id }, pickLabel(i))));
+  }
+  function gongoText(i) {
+    const L = [];
+    L.push(`[공공택지 공고] ${i.title}`);
+    L.push(`기관: ${i.org || i.ot || "-"} / 지역: ${[i.sido, i.addr].filter(Boolean).join(" ") || "-"} / 용지유형: ${i.cat || "-"}`);
+    if (i.status) L.push(`상태: ${i.status}`);
+    L.push(`게시: ${i.posted || "-"} / 마감: ${i.end || "-"}`);
+    if (Number(i.area) > 0) L.push(`공고 면적 합계: ${pyStr(i.area)}`);
+    if (Number(i.supply) > 0) L.push(`공급가격 합계: ${fmtWon(i.supply)}`);
+    const sum = i.sum || {};
+    const plots = Array.isArray(sum.plots) ? sum.plots : [];
+    if (plots.length) {
+      L.push(`필지 ${plots.length}개:`);
+      plots.slice(0, 15).forEach(p => {
+        const parts = [p.block, p.use, [p.addr, p.jibun].filter(Boolean).join(" "), pyStr(p.area), fmtWon(p.price),
+          p.zone, p.bcr && `건폐율 ${p.bcr}`, p.far && `용적률 ${p.far}`, p.floors, p.units && `세대 ${p.units}`, p.method, p.use_from && `사용가능 ${p.use_from}`].filter(Boolean);
+        L.push(`- ${parts.join(" / ")}`);
+      });
+      if (plots.length > 15) L.push(`- 외 ${plots.length - 15}필지`);
+    }
+    if (sum.schedule && typeof sum.schedule === "object") {
+      const sc = Object.entries(sum.schedule).filter(([, v]) => v && v !== "~");
+      if (sc.length) { L.push("일정:"); sc.forEach(([k, v]) => L.push(`- ${k}: ${v}`)); }
+    }
+    if (Array.isArray(sum.files) && sum.files.length) L.push(`첨부: ${sum.files.slice(0, 5).map(f => f.name).join(", ")}`);
+    L.push(`출처: 공공택지 개발용지 공고보드 (${CFG.GONGO_SITE})`);
+    return L.join("\n");
+  }
+  async function initPicker() {
+    const sel = $("#pick-sel");
+    try {
+      const list = await fetchGongo();
+      pickList = list.filter(i => !isClosed(i)).sort((a, b) => String(a.end || "9").localeCompare(String(b.end || "9")));
+      renderPick();
+    } catch (e) { sel.replaceChildren(el("option", { value: "" }, "공고를 불러오지 못했습니다")); }
+    $("#pick-q").addEventListener("input", renderPick);
+    $("#pick-btn").addEventListener("click", () => {
+      const i = pickList.find(x => x.id === sel.value);
+      if (!i) { toast("불러올 공고를 고르세요."); return; }
+      const f = $("#upload-form");
+      const biz = f.querySelector('input[name=category][value="biz"]'); if (biz) biz.checked = true;
+      f.title.value = i.title.slice(0, 120);
+      f.url.value = safeUrl(i.url) || "";
+      f.text.value = gongoText(i);
+      f.memo.value = "";
+      $("#upload-result").replaceChildren();
+      $("#pick-result").replaceChildren(el("span", { class: "picked" }, `✓ 「${i.title.slice(0, 40)}」 불러옴 — 회사를 고르고 한 줄 메모를 남긴 뒤 올리세요`));
+      f.memo.focus();
+    });
+  }
+
   // ---------- 시작 ----------
   if (!API) $("#setup-notice").classList.remove("hidden");
-  initUpload(); initFilters(); initReports();
+  initUpload(); initFilters(); initReports(); initPicker();
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
   showTab(["today", "upload", "items", "reports", "gongo"].includes(start) ? start : "today");
