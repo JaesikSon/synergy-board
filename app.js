@@ -109,42 +109,55 @@
   }
 
   // ---------- 오늘 현황 ----------
-  async function loadToday() {
-    const tb = $("#status-table tbody");
-    tb.replaceChildren();
-    let items = [];
-    try { items = (await apiGet({ action: "list", days: 1 })).items || []; }
-    catch (e) { if (e.message !== "NO_API") toast("현황을 불러오지 못했습니다."); }
-    const now = new Date();
-    const [h, m] = (CFG.DEADLINE || "17:00").split(":").map(Number);
-    const past = now.getHours() * 60 + now.getMinutes() >= h * 60 + m;
-    CFG.COMPANIES.forEach(c => {
-      const mine = items.filter(i => i.company === c);
-      const b = mine.filter(i => i.category === "biz").length, p = mine.filter(i => i.category === "policy").length;
-      const st = mine.length ? el("span", { class: "badge ok" }, "등록") : el("span", { class: "badge " + (past ? "no" : "wait") }, past ? "미등록" : "대기");
-      tb.append(el("tr", null, el("td", null, c), el("td", { class: "c" }, String(b)), el("td", { class: "c" }, String(p)), el("td", { class: "c" }, st)));
-    });
-    // 국토교통부 보도자료 자동수집 줄
-    const autoItems = items.filter(i => i.auto);
-    const ab = autoItems.filter(i => i.category === "biz").length, ap = autoItems.filter(i => i.category === "policy").length;
-    const autoCell = el("td", { class: "c" }, el("span", { class: "auto-pill" }, el("span", { class: "pulse" }), "자동수집"));
-    const autoRow = el("tr", { class: "auto-row" },
-      el("td", null, el("div", { class: "auto-name" }, "국토교통부 보도자료"), el("div", { class: "auto-sub", id: "auto-sub" }, "확인 중…")),
-      el("td", { class: "c" }, String(ab)), el("td", { class: "c" }, String(ap)), autoCell);
-    tb.append(autoRow);
+  // 오늘은 종합 건수만, 회사별은 이번 주/이번 달로 집계
+  let periodItems = [], period = "week";
+  function periodRange(p) {
+    const n = new Date(); const s = new Date(n); s.setHours(0, 0, 0, 0);
+    if (p === "month") s.setDate(1); else s.setDate(s.getDate() - ((s.getDay() + 6) % 7));
+    return { from: ymd(s), to: ymd(n), label: p === "month" ? `${n.getFullYear()}년 ${n.getMonth() + 1}월 1일 ~ 오늘` : `${ymd(s).slice(5).replace("-", ".")}(월) ~ 오늘` };
+  }
+  function renderStatus() {
+    const tb = $("#status-table tbody"); tb.replaceChildren();
+    const r = periodRange(period);
+    $("#period-text").textContent = `집계 기간: ${r.label} · 등록일은 자료를 올린 날 수`;
+    const inP = periodItems.filter(i => i.date >= r.from && i.date <= r.to);
+    const row = (name, list, extra) => {
+      const b = list.filter(i => i.category === "biz").length, p = list.filter(i => i.category === "policy").length;
+      const days = new Set(list.map(i => i.date)).size;
+      const td = (v, cls) => el("td", { class: "c" + (v ? "" : " zero") + (cls ? " " + cls : "") }, String(v));
+      return el("tr", extra || null, name, td(b), td(p), td(b + p), el("td", { class: "c" + (days ? "" : " zero") }, days ? `${days}일` : "-"));
+    };
+    CFG.COMPANIES.forEach(c => tb.append(row(el("td", null, c), inP.filter(i => i.company === c))));
+    const auto = inP.filter(i => i.auto);
+    const nameCell = el("td", null, el("div", { class: "auto-name" }, "국토교통부 보도자료"),
+      el("div", { class: "auto-sub" }, el("span", { class: "auto-pill sm", id: "auto-pill" }, el("span", { class: "pulse" }), "자동수집"), " ", el("span", { id: "auto-sub" }, autoSubText)));
+    tb.append(row(nameCell, auto, { class: "auto-row" }));
+  }
+  let autoSubText = "확인 중…";
+  async function loadAutoStatus() {
     try {
       const a = await apiGet({ action: "auto" });
       const st = a.auto, sched = a.schedule || [];
-      const nowHM = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+      const n = new Date(), nowHM = `${pad(n.getHours())}:${pad(n.getMinutes())}`;
       const next = sched.find(t => t > nowHM) || (sched[0] ? "내일 " + sched[0] : "");
-      const sub = $("#auto-sub");
-      if (!st) { sub.textContent = `첫 확인 예정 ${next}`; }
-      else {
-        const last = (st.lastRun || "").slice(11, 16);
-        sub.textContent = `최근 확인 ${last} · 다음 ${next}`;
-        if (!st.ok) { autoCell.replaceChildren(el("span", { class: "auto-pill err" }, el("span", { class: "pulse" }), "확인 필요")); sub.title = st.error || ""; }
-      }
-    } catch (e) { $("#auto-sub").textContent = "상태를 불러오지 못했습니다"; }
+      autoSubText = !st ? `첫 확인 예정 ${next}` : `최근 ${(st.lastRun || "").slice(11, 16)} · 다음 ${next}`;
+      const sub = $("#auto-sub"); if (sub) sub.textContent = autoSubText;
+      if (st && !st.ok) { const pill = $("#auto-pill"); if (pill) { pill.classList.add("err"); pill.lastChild.textContent = "확인 필요"; pill.title = st.error || ""; } }
+    } catch (e) { autoSubText = ""; const sub = $("#auto-sub"); if (sub) sub.textContent = ""; }
+  }
+  async function loadToday() {
+    let items = [];
+    try { periodItems = (await apiGet({ action: "list", days: 31 })).items || []; }
+    catch (e) { periodItems = []; if (e.message !== "NO_API") toast("현황을 불러오지 못했습니다."); }
+    const today = ymd(new Date());
+    items = periodItems.filter(i => i.date === today);
+    const human = items.filter(i => !i.auto);
+    const sc = $("#today-stats"); sc.replaceChildren();
+    [[items.length, "오늘 등록"], [human.filter(i => i.category === "biz").length, "사업정보"],
+     [human.filter(i => i.category === "policy").length, "시장·정책"], [items.filter(i => i.auto).length, "자동수집", "auto"]]
+      .forEach(([n, l, c]) => sc.append(el("div", { class: "stat" + (c ? " " + c : "") }, el("div", { class: "n" }, String(n)), el("div", { class: "l" }, l))));
+    renderStatus();
+    loadAutoStatus();
     renderItems($("#today-items"), items, API ? "오늘 올라온 자료가 아직 없습니다." : "보드 저장소 연결 후 표시됩니다.");
     const lr = $("#latest-report");
     try {
@@ -425,6 +438,9 @@
 
   // ---------- 시작 ----------
   if (!API) $("#setup-notice").classList.remove("hidden");
+  $$("#period-btns button").forEach(b => b.addEventListener("click", () => {
+    period = b.dataset.p; $$("#period-btns button").forEach(x => x.classList.toggle("on", x === b)); renderStatus();
+  }));
   initUpload(); initFilters(); initReports(); initPicker();
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);

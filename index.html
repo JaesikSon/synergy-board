@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>시너지협의체 정보공유 보드</title>
 <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
-<link rel="stylesheet" href="style.css?v=5">
+<link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 <header class="top">
@@ -34,10 +34,16 @@
   <section id="tab-today" class="panel">
     <div class="grid2">
       <div class="card">
-        <h2>오늘 회사별 등록 현황</h2>
+        <h2>오늘 종합</h2>
         <p class="muted" id="deadline-text"></p>
+        <div class="stats" id="today-stats"></div>
+        <div class="status-head">
+          <h2>회사별 등록 현황</h2>
+          <div class="seg-btns" id="period-btns"><button data-p="week" class="on">이번 주</button><button data-p="month">이번 달</button></div>
+        </div>
+        <p class="muted small" id="period-text"></p>
         <table class="tbl" id="status-table">
-          <thead><tr><th>회사</th><th>사업정보</th><th>시장·정책</th><th>상태</th></tr></thead>
+          <thead><tr><th>회사</th><th>사업정보</th><th>시장·정책</th><th>합계</th><th>등록일</th></tr></thead>
           <tbody></tbody>
         </table>
       </div>
@@ -154,6 +160,6 @@
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="config.js?v=4"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
