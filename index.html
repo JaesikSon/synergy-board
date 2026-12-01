@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>시너지협의체 정보공유 보드</title>
+<link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div>
+      <h1>시너지협의체 정보공유 보드</h1>
+      <p class="sub">매일 17:00까지 등록 · 17:30 일간 보고서 · 익일 08:30 공지</p>
+    </div>
+    <div class="clock" id="clock"></div>
+  </div>
+  <nav class="tabs wrap" id="tabs">
+    <button data-tab="today" class="on">오늘 현황</button>
+    <button data-tab="upload">자료 올리기</button>
+    <button data-tab="items">자료 목록</button>
+    <button data-tab="reports">보고서</button>
+    <button data-tab="gongo">공공택지 공고</button>
+  </nav>
+</header>
+
+<main class="wrap">
+  <div id="setup-notice" class="notice hidden">
+    보드 저장소(Apps Script)가 아직 연결되지 않았습니다. <code>config.js</code>의 <code>APPS_SCRIPT_URL</code>을 입력하면 올리기·목록·보고서가 켜집니다. 공공택지 공고 탭은 지금도 쓸 수 있습니다.
+  </div>
+
+  <!-- 오늘 현황 -->
+  <section id="tab-today" class="panel">
+    <div class="grid2">
+      <div class="card">
+        <h2>오늘 회사별 등록 현황</h2>
+        <p class="muted" id="deadline-text"></p>
+        <table class="tbl" id="status-table">
+          <thead><tr><th>회사</th><th>사업정보</th><th>시장·정책</th><th>상태</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <div class="card">
+        <h2>최근 보고서</h2>
+        <div id="latest-report" class="report-body muted">불러오는 중…</div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>오늘 올라온 자료</h2>
+      <div id="today-items" class="item-list"></div>
+    </div>
+  </section>
+
+  <!-- 자료 올리기 -->
+  <section id="tab-upload" class="panel hidden">
+    <div class="card narrow">
+      <h2>자료 올리기</h2>
+      <p class="muted">공고문·보도자료·대책 원문을 그대로 올리면 AI가 요약합니다. PDF·이미지가 가장 정확하게 요약됩니다. 대외비 자료는 올리지 마세요.</p>
+      <form id="upload-form" autocomplete="off">
+        <label>회사 <select name="company" required></select></label>
+        <fieldset class="seg" id="cat-seg"><legend>분류</legend></fieldset>
+        <label>제목 <input name="title" required maxlength="120" placeholder="예) 3기 신도시 공동주택용지 공급공고"></label>
+        <label>한 줄 메모 <input name="memo" maxlength="200" placeholder="예) 12월 입찰, 수도권 공동주택용지 4필지"></label>
+        <label>원문 파일 <input type="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.hwp,.hwpx,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt"></label>
+        <label>원문 링크 <input name="url" type="url" placeholder="https://…"></label>
+        <label>본문 붙여넣기 <textarea name="text" rows="6" placeholder="기사·보도자료 본문을 붙여 넣어도 됩니다."></textarea></label>
+        <label>접속코드 <input name="code" type="password" required placeholder="공지받은 접속코드"></label>
+        <label class="check"><input type="checkbox" name="remember" checked> 이 기기에서 회사·접속코드 기억</label>
+        <button type="submit" class="primary" id="upload-btn">올리기</button>
+        <p class="muted small">파일·링크·본문 중 하나 이상 입력하세요. 파일은 최대 15MB입니다.</p>
+        <div id="upload-result"></div>
+      </form>
+    </div>
+  </section>
+
+  <!-- 자료 목록 -->
+  <section id="tab-items" class="panel hidden">
+    <div class="card">
+      <div class="filters">
+        <label>기간 <select id="f-days"><option value="1">오늘</option><option value="7" selected>최근 7일</option><option value="31">최근 1개월</option><option value="92">최근 3개월</option></select></label>
+        <label>회사 <select id="f-company"><option value="">전체</option></select></label>
+        <label>분류 <select id="f-cat"><option value="">전체</option></select></label>
+        <label class="grow">검색 <input id="f-q" placeholder="제목·요약 검색"></label>
+      </div>
+      <div id="items-list" class="item-list"></div>
+    </div>
+  </section>
+
+  <!-- 보고서 -->
+  <section id="tab-reports" class="panel hidden">
+    <div class="grid-side">
+      <div class="card">
+        <h2>보고서 목록</h2>
+        <div class="seg-btns" id="rep-filter">
+          <button data-type="" class="on">전체</button><button data-type="daily">일간</button><button data-type="weekly">주간</button><button data-type="monthly">월간</button>
+        </div>
+        <ul id="report-list" class="report-list"></ul>
+        <details class="gen">
+          <summary>보고서 지금 만들기</summary>
+          <form id="gen-form">
+            <select name="type"><option value="daily">일간(오늘)</option><option value="weekly">주간(이번 주)</option><option value="monthly">월간(이번 달)</option></select>
+            <input name="code" type="password" placeholder="접속코드" required>
+            <button class="primary" type="submit">생성</button>
+            <p id="gen-result" class="small muted"></p>
+          </form>
+        </details>
+      </div>
+      <div class="card">
+        <div class="report-head">
+          <h2 id="report-title">보고서</h2>
+          <button id="print-btn" class="ghost">인쇄·PDF</button>
+        </div>
+        <div id="report-view" class="report-body muted">왼쪽에서 보고서를 고르세요.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 공공택지 공고 -->
+  <section id="tab-gongo" class="panel hidden">
+    <div class="card">
+      <div class="report-head">
+        <h2>공공택지 개발용지 공고</h2>
+        <a id="gongo-link" target="_blank" rel="noopener" class="ghost">공고보드 전체 보기 ↗</a>
+      </div>
+      <p class="muted" id="gongo-meta">불러오는 중…</p>
+      <div class="filters">
+        <label>보기 <select id="g-view"><option value="new">신규(최근 3일)</option><option value="soon">7일 내 마감</option><option value="all">공고중 전체</option></select></label>
+        <label>지역 <select id="g-sido"><option value="">전체</option></select></label>
+      </div>
+      <div class="tbl-wrap">
+        <table class="tbl" id="gongo-table">
+          <thead><tr><th>기관</th><th>공고명</th><th>지역</th><th>게시</th><th>마감</th><th>원문</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="muted small">출처: 공공택지 개발용지 공고보드(LH·SH·GH·도시공사·온비드, 하루 3회 갱신). 요약 정보이므로 입찰 전 반드시 원문 공고를 확인하세요.</p>
+    </div>
+  </section>
+</main>
+
+<div id="toast" class="toast hidden"></div>
+
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="config.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
