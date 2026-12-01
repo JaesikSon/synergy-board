@@ -92,7 +92,8 @@
         el("span", { class: "badge " + (it.category === "policy" ? "policy" : "biz") }, catName(it.category)),
         it.auto ? el("span", { class: "auto-pill sm" }, el("span", { class: "pulse" }), "자동수집") : null,
         el("span", { class: "item-title" }, it.title || "(제목 없음)"),
-        el("span", { class: "item-meta" }, `${it.auto ? "국토교통부" : (it.company || "")} · ${(it.ts || "").replace("T", " ").slice(0, 16)}`)
+        el("span", { class: "item-meta" }, `${it.auto ? "국토교통부" : (it.company || "")} · ${(it.ts || "").replace("T", " ").slice(0, 16)}`),
+        el("button", { type: "button", class: "hide-btn admin-only", title: "보드와 보고서에서 뺍니다", onclick: ev => hideItem(it, ev.currentTarget) }, "제외")
       ),
       it.memo ? el("div", { class: "muted small" }, it.memo) : null,
       it.status === "pending" ? el("div", { class: "muted small" }, "AI 요약 작성 중…") : null,
@@ -516,8 +517,11 @@
     });
   }
 
-  let pwResolve = null;
-  function askPw(name) {
+  let pwResolve = null, pwAction = "meetAuth", pwKey = "sb_dl";
+  function askPw(name, mode) {
+    const admin = mode === "admin";
+    pwAction = admin ? "adminAuth" : "meetAuth"; pwKey = admin ? "sb_admin" : "sb_dl";
+    $("#pw-title").textContent = admin ? "관리자 패스워드" : "다운로드 패스워드";
     $("#pw-file").textContent = name; $("#pw-err").textContent = ""; $("#pw-input").value = "";
     $("#pw-modal").classList.remove("hidden"); setTimeout(() => $("#pw-input").focus(), 50);
     return new Promise(r => { pwResolve = r; });
@@ -526,7 +530,7 @@
   async function submitPw() {
     const pw = $("#pw-input").value; if (!pw) return;
     $("#pw-ok").disabled = true;
-    try { const r = await apiPost({ action: "meetAuth", password: pw }); try { sessionStorage.setItem("sb_dl", r.token); } catch (e) { } closePw(r.token); }
+    try { const r = await apiPost({ action: pwAction, password: pw }); try { sessionStorage.setItem(pwKey, r.token); } catch (e) { } closePw(r.token); }
     catch (e) { $("#pw-err").textContent = e.message; }
     finally { $("#pw-ok").disabled = false; }
   }
@@ -558,12 +562,50 @@
     finally { btn.disabled = false; btn.textContent = label; }
   }
 
+  // ---------- 관리자 모드 ----------
+  const adminToken = () => { try { return sessionStorage.getItem("sb_admin"); } catch (e) { return null; } };
+  function setAdmin(on) {
+    document.body.classList.toggle("admin", !!on);
+    $("#admin-btn").textContent = on ? "관리자 모드 ON" : "관리자";
+    if (on) loadRules();
+  }
+  async function adminCall(body) {
+    try { return await apiPost(Object.assign({ token: adminToken() }, body)); }
+    catch (e) {
+      if (/만료|로그인/.test(e.message)) { try { sessionStorage.removeItem("sb_admin"); } catch (x) { } setAdmin(false); toast("관리자 확인이 만료되었습니다. 다시 켜 주세요."); }
+      throw e;
+    }
+  }
+  async function hideItem(it, btn) {
+    if (!btn.classList.contains("arm")) { btn.classList.add("arm"); btn.textContent = "정말 제외?"; setTimeout(() => { btn.classList.remove("arm"); btn.textContent = "제외"; }, 4000); return; }
+    btn.disabled = true;
+    try { await adminCall({ action: "hideItem", id: it.id }); const card = btn.closest(".item"); if (card) card.remove(); allItems = allItems.filter(x => x.id !== it.id); periodItems = periodItems.filter(x => x.id !== it.id); toast("제외했습니다."); }
+    catch (e) { toast("제외 실패: " + e.message); btn.disabled = false; }
+  }
+  async function loadRules() {
+    try { const r = (await apiGet({ action: "rules" })).rules || {}; $("#rule-inc").value = (r.include || []).join(", "); $("#rule-exc").value = (r.exclude || []).join(", "); }
+    catch (e) { $("#rule-msg").textContent = "기준을 불러오지 못했습니다."; }
+  }
+  function initAdmin() {
+    if (adminToken()) setAdmin(true);
+    $("#admin-btn").addEventListener("click", async () => {
+      if (document.body.classList.contains("admin")) { try { sessionStorage.removeItem("sb_admin"); } catch (e) { } setAdmin(false); return; }
+      const t = await askPw("자료 제외·자동수집 기준 편집", "admin");
+      if (t) { setAdmin(true); toast("관리자 모드를 켰습니다."); }
+    });
+    $("#rule-save").addEventListener("click", async () => {
+      const msg = $("#rule-msg"); msg.textContent = "저장 중…";
+      try { const r = await adminCall({ action: "setRules", include: $("#rule-inc").value, exclude: $("#rule-exc").value }); msg.textContent = `저장했습니다 (관심 ${r.rules.include.length}개 · 제외 ${r.rules.exclude.length}개). 다음 수집부터 적용됩니다.`; }
+      catch (e) { msg.textContent = "저장 실패: " + e.message; }
+    });
+  }
+
   // ---------- 시작 ----------
   if (!API) $("#setup-notice").classList.remove("hidden");
   $$("#period-btns button").forEach(b => b.addEventListener("click", () => {
     period = b.dataset.p; $$("#period-btns button").forEach(x => x.classList.toggle("on", x === b)); renderStatus();
   }));
-  initUpload(); initFilters(); initReports(); initPicker(); initMeetings();
+  initUpload(); initFilters(); initReports(); initPicker(); initMeetings(); initAdmin();
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
   showTab(["today", "upload", "items", "reports", "gongo", "meet"].includes(start) ? start : "today");

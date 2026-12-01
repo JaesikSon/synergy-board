@@ -53,7 +53,7 @@ function setup() {
   scheduleNext_();
   ScriptApp.getProjectTriggers().filter(t => t.getHandlerFunction() === 'molitJob').forEach(t => ScriptApp.deleteTrigger(t));
   CFG.MOLIT_HOURS.forEach(([h, m]) => ScriptApp.newTrigger('molitJob').timeBased().everyDays(1).atHour(h).nearMinute(m).create());
-  const miss = ['CLAUDE_API_KEY', 'MEETING_PASSWORD'].filter(k => !prop_(k));
+  const miss = ['CLAUDE_API_KEY', 'MEETING_PASSWORD', 'ADMIN_PASSWORD'].filter(k => !prop_(k));
   Logger.log('준비 완료. 폴더: %s / 시트: %s', prop_('FOLDER_ID'), prop_('SHEET_ID'));
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
 }
@@ -81,7 +81,7 @@ function doGet(e) {
       const days = Math.max(1, Math.min(400, Number(p.days) || 7));
       const from = new Date(); from.setDate(from.getDate() - (days - 1));
       const fromStr = fmt_(from, 'yyyy-MM-dd');
-      const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= fromStr).sort((a, b) => b.ts.localeCompare(a.ts));
+      const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= fromStr && i.status !== 'hidden').sort((a, b) => b.ts.localeCompare(a.ts));
       return json_({ ok: true, items });
     }
     if (p.action === 'meetings') {
@@ -89,6 +89,7 @@ function doGet(e) {
         memo: r.memo, fileName: r.fileName, size: Number(r.size) || 0 })).sort((a, b) => (b.date + b.ts).localeCompare(a.date + a.ts));
       return json_({ ok: true, meetings, protected: !!prop_('MEETING_PASSWORD') });
     }
+    if (p.action === 'rules') return json_({ ok: true, rules: molitRules_() });
     if (p.action === 'auto') {
       return json_({ ok: true, auto: parse_(prop_('MOLIT_STATUS'), null), schedule: CFG.MOLIT_HOURS.map(([h, m]) => (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m) });
     }
@@ -110,6 +111,9 @@ function doPost(e) {
   try {
     const b = JSON.parse(e.postData.contents || '{}');
     if (b.action === 'upload') return json_({ ok: true, item: upload_(b) });
+    if (b.action === 'adminAuth') return json_(Object.assign({ ok: true }, adminAuth_(b)));
+    if (b.action === 'hideItem') { adminCheck_(b.token); updateRow_(b.id, { status: 'hidden' }); return json_({ ok: true }); }
+    if (b.action === 'setRules') { adminCheck_(b.token); return json_({ ok: true, rules: setMolitRules_(b) }); }
     if (b.action === 'meetInit') return json_(Object.assign({ ok: true }, meetInit_(b)));
     if (b.action === 'meetChunk') return json_(Object.assign({ ok: true }, meetChunk_(b)));
     if (b.action === 'meetAuth') return json_(Object.assign({ ok: true }, meetAuth_(b)));
@@ -290,7 +294,7 @@ function period_(type, base) {
 
 function makeReport_(type, base) {
   const p = period_(type, base);
-  const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= p.start && i.date <= p.end);
+  const items = rows_(CFG.ITEMS, CFG.ITEM_COLS).map(pubItem_).filter(i => i.date >= p.start && i.date <= p.end && i.status !== 'hidden');
   const gongo = gongoFor_(p, type);
   const name = { daily: '일간', weekly: '주간', monthly: '월간' }[type] || type;
   const lines = items.map((i, n) => `[${n + 1}] (${CFG.CATEGORY[i.category]}) ${i.company} | ${i.title}${i.memo ? ' | 메모: ' + i.memo : ''}
@@ -349,6 +353,31 @@ function gongoFor_(p, type) {
       return isNew || (type === 'daily' && closing);
     }).map(x => ({ org: x.ot || x.src || x.org, cat: x.cat, title: x.title, sido: x.sido, py: x._py == null ? '미확인' : Math.round(x._py) + '평', posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
   } catch (e) { return []; }
+}
+
+// ---------------- 관리자 (자료 제외 · 자동수집 기준) ----------------
+function adminAuth_(b) {
+  const pw = prop_('ADMIN_PASSWORD');
+  if (!pw) throw new Error('관리자 패스워드가 설정되지 않았습니다. 스크립트 속성 ADMIN_PASSWORD를 넣어 주세요.');
+  const cache = CacheService.getScriptCache();
+  const fails = Number(cache.get('ad_fail') || 0);
+  if (fails >= 10) throw new Error('패스워드 오류가 많아 10분간 잠겼습니다.');
+  if (String(b.password || '') !== pw) { cache.put('ad_fail', String(fails + 1), 600); throw new Error('관리자 패스워드가 맞지 않습니다.'); }
+  const token = Utilities.getUuid();
+  cache.put('ad_' + token, '1', 7200);
+  return { token };
+}
+function adminCheck_(token) {
+  if (!token || !CacheService.getScriptCache().get('ad_' + token)) throw new Error('관리자 확인이 만료되었습니다. 다시 로그인해 주세요.');
+}
+const DEFAULT_RULES_ = { include: ['공급대책', '택지', '공공주택', '재건축', '재개발', '도시개발', 'PF', '분양', '미분양', '지가', '세제', '용적률', '리츠'],
+  exclude: ['장관동정', '차관동정', '항공', '철도', '도로', '교통', '자동차', '물류센터 안전', '채용', '인사'] };
+function molitRules_() { return parse_(prop_('MOLIT_RULES'), DEFAULT_RULES_); }
+function setMolitRules_(b) {
+  const clean = a => (Array.isArray(a) ? a : String(a || '').split(/[\n,]/)).map(x => String(x).trim()).filter(Boolean).slice(0, 100);
+  const r = { include: clean(b.include), exclude: clean(b.exclude) };
+  setProp_('MOLIT_RULES', JSON.stringify(r));
+  return r;
 }
 
 // ---------------- 정기회의 자료 (비공개 보관 · 패스워드 다운로드) ----------------
@@ -509,14 +538,18 @@ function parseRss_(xml) {
 /** 개발회사 관점 관련성 판단(저가 모델). 장관동정 등은 바로 제외 */
 function classifyMolit_(title) {
   if (/^\s*\[(장관동정|차관동정|인사|채용)\]/.test(title)) return { relevant: false };
-  const prompt = `부동산 개발회사(공동주택·주상복합·오피스·데이터센터·물류·호텔 개발, 택지 매입, PF 투자) 실무자에게 아래 국토교통부 보도자료가 업무상 필요한지 판단하세요.
+  const rules = molitRules_();
+  if (rules.exclude.some(k => title.indexOf(k) >= 0)) return { relevant: false };
+  const forced = rules.include.some(k => title.indexOf(k) >= 0);
+  const prompt = `담당자가 정한 관심 키워드: ${rules.include.join(', ') || '-'} / 제외 키워드: ${rules.exclude.join(', ') || '-'}
+부동산 개발회사(공동주택·주상복합·오피스·데이터센터·물류·호텔 개발, 택지 매입, PF 투자) 실무자에게 아래 국토교통부 보도자료가 업무상 필요한지 판단하세요.
 필요: 주택공급·택지·공공주택·재건축재개발·도시개발·도시계획·PF·분양·미분양·부동산 세제·건축규제·부동산 시장동향·지가·건설산업 제도·데이터센터/물류/호텔 관련 제도
 불필요: 교통·철도·항공·도로 운영, 행사·홍보, 안전점검, 인사, 일반 생활정보
 제목: ${title}
 JSON 하나만 출력: {"relevant":true|false,"category":"policy"|"biz"}  (특정 부지·택지 공급공고면 biz, 그 외 정책·제도·시장이면 policy)`;
   const t = claude_([{ type: 'text', text: prompt }], 200, prop_('CLASSIFY_MODEL', CFG.CLASSIFY_MODEL));
   const m = t.match(/\{[\s\S]*?\}/);
-  try { const j = JSON.parse(m[0]); return { relevant: !!j.relevant, category: j.category === 'biz' ? 'biz' : 'policy' }; }
+  try { const j = JSON.parse(m[0]); return { relevant: forced || !!j.relevant, category: j.category === 'biz' ? 'biz' : 'policy' }; }
   catch (e) { return { relevant: /주택|택지|분양|재건축|재개발|도시|부동산|PF|지가|건축|세제|공급/.test(title), category: 'policy' }; }
 }
 
