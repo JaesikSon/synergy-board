@@ -24,11 +24,12 @@ jobs:
           python-version: '3.12'
 
       - name: Install dependencies
-        run: pip install anthropic
+        run: pip install anthropic openai
 
       - name: Generate briefing
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           BOARD_API_URL: https://script.google.com/macros/s/AKfycbyYiO-3DTr_IU7_5VCv23XfLuLWFTqrK_X6uqhZjKERbJfaGLv_vsNOWFFEdXJFMfsm/exec
         run: python scripts/generate_briefing.py
 
