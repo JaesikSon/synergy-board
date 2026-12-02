@@ -26,20 +26,25 @@ async function loadDailyBriefing() {
     left.append(title, live);
     date.textContent += " · 매일 08:30 자동 생성";
     header.append(left, date);
-    const body = document.createElement("div");
-    body.className = "briefing-body";
-    // 마크다운(제목·굵게·목록)을 정리된 화면으로: marked + DOMPurify, 없으면 원문 그대로
-    if (window.marked && window.DOMPurify) {
-      body.classList.add("md");
-      body.innerHTML = DOMPurify.sanitize(marked.parse(data.content));
-      body.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
-    } else body.textContent = data.content;
-    container.append(header, body);
+    // 3단 구성: 핵심 요약(상단) / 시장정보(좌하) / 사업정보(우하)
+    const sec = splitSections(data);
+    const panel = (cls, label, md) => {
+      const box = document.createElement("section"); box.className = "bf-panel " + cls;
+      const h = document.createElement("h3"); h.className = "bf-label"; h.textContent = label;
+      const body = document.createElement("div"); body.className = "briefing-body md";
+      renderMd(body, md || "특이사항 없음");
+      box.append(h, body); return box;
+    };
+    const grid = document.createElement("div"); grid.className = "bf-grid";
+    const cols = document.createElement("div"); cols.className = "bf-cols";
+    cols.append(panel("bf-market", "시장정보 · 정책·세제·금융", sec.market), panel("bf-biz", "사업정보 · 공급·공모·마감", sec.business));
+    grid.append(panel("bf-sum", "핵심 요약", sec.summary), cols);
+    container.append(header, grid);
     if (Array.isArray(data.sources) && data.sources.length) {
-      const sources = document.createElement("div");
+      const sources = document.createElement("details");
       sources.className = "briefing-sources";
-      const heading = document.createElement("h3");
-      heading.textContent = "공식자료 및 참고 출처";
+      const heading = document.createElement("summary");
+      heading.textContent = `공식자료 및 참고 출처 (${data.sources.length}건)`;
       sources.append(heading);
       for (const source of data.sources) {
         if (!source || typeof source.url !== "string") continue;
@@ -67,3 +72,23 @@ async function loadDailyBriefing() {
 }
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", loadDailyBriefing);
 else loadDailyBriefing();
+
+function renderMd(el, md) {
+  if (window.marked && window.DOMPurify) {
+    el.innerHTML = DOMPurify.sanitize(marked.parse(md));
+    el.querySelectorAll("a").forEach(a => { a.target = "_blank"; a.rel = "noopener noreferrer"; });
+  } else { el.classList.remove("md"); el.textContent = md; }
+}
+// 생성기가 나눠 준 summary/market/business 우선, 없으면 본문 ## 제목으로 분리(이전 형식 호환)
+function splitSections(d) {
+  if (d.summary || d.market || d.business) return { summary: d.summary, market: d.market, business: d.business };
+  const out = { summary: "", market: "", business: "" };
+  const parts = d.content.split(/^##\s+(.+)$/m);
+  for (let i = 1; i < parts.length; i += 2) {
+    const t = parts[i], x = parts[i + 1] || "";
+    const k = /핵심|요약|이슈/.test(t) ? "summary" : /공급|매각|공모|사업|마감|입찰|택지|부지|일정/.test(t) ? "business" : "market";
+    out[k] += `### ${t.replace(/^\d+\.\s*/, "")}\n${x}\n`;
+  }
+  if (!out.summary && !out.market && !out.business) out.summary = d.content;
+  return out;
+}
