@@ -10,9 +10,11 @@ today = now.strftime("%Y-%m-%d")
 folder = Path("data")
 latest = folder / "daily-briefing.json"
 previous = ""
-if latest.exists():
+# 중복 제외 기준은 '오늘 이전' 마지막 보고서. 같은 날 다시 생성할 때 오늘 것을 기준으로 삼으면 내용이 비어 버림.
+prev_files = sorted(p for p in (folder / "briefings").glob("*.json") if p.stem < today) if (folder / "briefings").exists() else []
+if prev_files:
     try:
-        prior = json.loads(latest.read_text(encoding="utf-8"))
+        prior = json.loads(prev_files[-1].read_text(encoding="utf-8"))
         previous = json.dumps({"date": prior.get("date"), "content": str(prior.get("content", ""))[:14000]}, ensure_ascii=False)
     except (ValueError, OSError):
         previous = ""
