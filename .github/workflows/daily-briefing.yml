@@ -42,4 +42,9 @@ jobs:
             exit 0
           fi
           git commit -m "Update daily briefing"
-          git push
+          # 생성 중에 다른 커밋이 올라왔을 수 있으므로 최신본 위에 얹어서 올림
+          for i in 1 2 3; do
+            git pull --rebase origin main && git push && exit 0
+            sleep 5
+          done
+          exit 1
