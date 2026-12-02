@@ -192,3 +192,24 @@ body.admin button.admin-only{display:inline-block!important}
 .bf-panel .briefing-body.md ul{margin:4px 0}
 details.briefing-sources summary{cursor:pointer;font-size:13px;font-weight:700;color:var(--navy)}
 @media(max-width:800px){.bf-cols{grid-template-columns:1fr}.bf-cols .bf-panel{max-height:none}}
+/* 브리핑 관리자 편집·AI 수정 요청 */
+.bf-head-right{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.bf-btn{font-size:12px;padding:4px 10px}
+.bf-btn.arm{background:var(--bad);color:#fff;border-color:var(--bad)}
+.bf-edited{font-size:11px;font-weight:700;color:#8a5a00;background:#fff4d6;border:1px solid #f0d78c;border-radius:12px;padding:1px 8px}
+.bf-edit{width:100%;min-height:220px;box-sizing:border-box;font:13px/1.6 "NanumBarunGothic",monospace;border:1px solid var(--line);border-radius:8px;padding:8px;resize:vertical}
+.bf-sum .bf-edit{min-height:160px}
+.bf-editbar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.bf-chat{margin-top:16px;border:1px dashed #c9a227;background:#fffdf5;border-radius:10px;padding:12px 16px}
+.bf-log{max-height:220px;overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:8px}
+.bf-msg{font-size:13px;line-height:1.6;padding:6px 10px;border-radius:10px;max-width:85%}
+.bf-msg.me{align-self:flex-end;background:var(--navy);color:#fff}
+.bf-msg.ai{align-self:flex-start;background:#eef2f8;color:#223}
+.bf-msg.err{align-self:flex-start;background:#fdecea;color:var(--bad)}
+.bf-ts{font-size:10px;opacity:.7;margin-right:6px}
+.bf-keep{font-size:10px;margin-left:6px;background:#fff4d6;color:#8a5a00;border-radius:8px;padding:0 6px}
+.bf-input{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:8px;padding:8px;font:inherit;font-size:13px;resize:vertical}
+.bf-send{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:6px;flex-wrap:wrap}
+.bf-rules{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.bf-rules-h{font-weight:700;color:var(--navy);margin-bottom:4px}
+.bf-rule{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;padding:3px 0}

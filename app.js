@@ -597,6 +597,7 @@
     document.body.classList.toggle("admin", !!on);
     $("#admin-btn").textContent = on ? "관리자 모드 ON" : "관리자";
     if (on) loadRules();
+    document.dispatchEvent(new CustomEvent("sb-admin", { detail: !!on }));
   }
   async function adminCall(body) {
     try { return await apiPost(Object.assign({ token: adminToken() }, body)); }
@@ -619,7 +620,7 @@
     if (adminToken()) setAdmin(true);
     $("#admin-btn").addEventListener("click", async () => {
       if (document.body.classList.contains("admin")) { try { sessionStorage.removeItem("sb_admin"); } catch (e) { } setAdmin(false); return; }
-      const t = await askPw("자료 제외·자동수집 기준 편집", "admin");
+      const t = await askPw("자료 제외·자동수집 기준·브리핑 편집", "admin");
       if (t) { setAdmin(true); toast("관리자 모드를 켰습니다."); }
     });
     $("#rule-save").addEventListener("click", async () => {
@@ -634,6 +635,8 @@
   $$("#period-btns button").forEach(b => b.addEventListener("click", () => {
     period = b.dataset.p; $$("#period-btns button").forEach(x => x.classList.toggle("on", x === b)); renderStatus();
   }));
+  // 일일 브리핑(briefing.js)에서 쓰는 공용 함수
+  window.SB = { apiGet, adminCall, toast, isAdmin: () => document.body.classList.contains("admin") };
   initUpload(); initFilters(); initReports(); initPicker(); initMeetings(); initAdmin();
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
