@@ -87,7 +87,7 @@
         <label>본문 붙여넣기 <textarea name="text" rows="6" placeholder="기사·보도자료 본문을 붙여 넣어도 됩니다."></textarea></label>
         <label class="check"><input type="checkbox" name="remember" checked> 이 기기에서 회사 선택 기억</label>
         <button type="submit" class="primary" id="upload-btn">올리기</button>
-        <p class="muted small">파일·링크·본문 중 하나 이상 입력하세요. 파일은 최대 15MB입니다. 같은 원문은 사업정보·시장정책 중 한 곳에 한 번만 올릴 수 있습니다.</p>
+        <p class="muted small">파일·링크·본문 중 하나 이상 입력하세요. 파일은 최대 100MB입니다(22MB 이하 PDF는 AI가 원문 전체를 읽고, 그보다 크면 제목·메모 기준으로 요약). 같은 원문은 사업정보·시장정책 중 한 곳에 한 번만 올릴 수 있습니다.</p>
         <div id="upload-result"></div>
       </form>
     </div>
@@ -210,8 +210,8 @@
 
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="config.js?v=4"></script>
-<script src="app.js?v=15"></script>
+<script src="config.js?v=5"></script>
+<script src="app.js?v=16"></script>
 <script src="briefing.js?v=8"></script>
 </body>
 </html>

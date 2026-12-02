@@ -18,6 +18,8 @@ const CFG = {
   MEETINGS: 'meetings',
   MEETING_COLS: ['id', 'ts', 'date', 'kind', 'title', 'company', 'memo', 'fileName', 'fileId', 'size', 'mime'],
   MEET_MAX_MB: 300,
+  ITEM_MAX_MB: 100,   // 자료 올리기 최대 용량
+  SUM_MAX_MB: 22,     // 이 크기 이하 PDF만 원문 전체를 AI가 읽음(Claude 요청 32MB 한도, base64 증가분 고려)
   CHUNK: 8 * 1024 * 1024,
   DEFAULT_MODEL: 'claude-sonnet-5-5',
   GONGO_URL: 'https://jaesikson.github.io/gongo-board/data/notices.json',
@@ -120,6 +122,8 @@ function doPost(e) {
     if (b.action === 'briefChat') { adminCheck_(b.token); return json_(Object.assign({ ok: true }, briefChat_(b))); }
     if (b.action === 'briefReset') { adminCheck_(b.token); briefReset_(b.date); return json_({ ok: true }); }
     if (b.action === 'briefRules') { adminCheck_(b.token); return json_({ ok: true, rules: setBriefRules_(b.rules) }); }
+    if (b.action === 'itemInit') return json_(Object.assign({ ok: true }, itemInit_(b)));
+    if (b.action === 'itemChunk') return json_(Object.assign({ ok: true }, itemChunk_(b)));
     if (b.action === 'meetInit') return json_(Object.assign({ ok: true }, meetInit_(b)));
     if (b.action === 'meetChunk') return json_(Object.assign({ ok: true }, meetChunk_(b)));
     if (b.action === 'meetAuth') return json_(Object.assign({ ok: true }, meetAuth_(b)));
@@ -166,6 +170,66 @@ function upload_(b) {
   } catch (err) { row.status = 'error'; console.error(err); }
   updateRow_(id, { status: row.status, summary: row.summary, facts: row.facts });
   return pubItem_(row);
+}
+
+// ---------------- 대용량 자료 올리기(15MB 초과 ~ ITEM_MAX_MB) ----------------
+// 브라우저가 8MB 조각으로 나눠 보내고, 서버는 Drive 이어올리기 세션에 붙입니다. 마지막 조각에서 목록 등록 + AI 요약.
+// AI 요약: PDF가 SUM_MAX_MB 이하이면 원문 전체, 넘으면 제목·메모·링크로만 요약(Claude 요청 크기 한도 때문).
+function resumable_(name, folderId, mime, size) {
+  const res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&supportsAllDrives=true', {
+    method: 'post', contentType: 'application/json; charset=UTF-8', muteHttpExceptions: true,
+    headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), 'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(size) },
+    payload: JSON.stringify({ name, parents: [folderId] })
+  });
+  const loc = res.getHeaders()['Location'] || res.getHeaders()['location'];
+  if (res.getResponseCode() >= 300 || !loc) throw new Error('업로드 준비 실패 (' + res.getResponseCode() + ')');
+  return loc;
+}
+function itemInit_(b) {
+  if (!b.company || !b.title) throw new Error('회사와 제목은 필수입니다.');
+  if (!CFG.CATEGORY[b.category]) throw new Error('분류가 올바르지 않습니다.');
+  const size = Number(b.size) || 0;
+  if (size <= 0 || size > CFG.ITEM_MAX_MB * 1048576) throw new Error(`파일은 ${CFG.ITEM_MAX_MB}MB 이하만 올릴 수 있습니다.`);
+  ensureHeader_();
+  const hash = /^[0-9a-f]{64}$/.test(String(b.hash || '')) ? b.hash : '';
+  const dup = findDuplicate_(hash, b.url);
+  if (dup) throw new Error(`이미 등록된 자료입니다: ${dup.company} · ${CFG.CATEGORY[dup.category] || ''} · ${dateStr_(dup.date)} 「${dup.title}」. 같은 원문은 사업정보·시장정책 중 한 곳에 한 번만 올려 주세요.`);
+  const mime = b.mime || 'application/octet-stream';
+  const loc = resumable_(`[${b.company}] ${b.fileName}`, dayFolder_(new Date()).getId(), mime, size);
+  const uploadId = Utilities.getUuid();
+  CacheService.getScriptCache().put('it_' + uploadId, JSON.stringify({ loc, size, mime, hash,
+    meta: { company: b.company, category: b.category, title: String(b.title).slice(0, 200), memo: String(b.memo || '').slice(0, 500),
+      url: b.url || '', text: String(b.text || '').slice(0, 20000), fileName: b.fileName } }), 21600);
+  return { uploadId, chunk: CFG.CHUNK };
+}
+function itemChunk_(b) {
+  const cache = CacheService.getScriptCache(), raw = cache.get('it_' + b.uploadId);
+  if (!raw) throw new Error('업로드 세션이 만료되었습니다. 다시 올려 주세요.');
+  const up = JSON.parse(raw), bytes = Utilities.base64Decode(b.b64);
+  const start = Number(b.start), end = start + bytes.length - 1;
+  const res = UrlFetchApp.fetch(up.loc, { method: 'put', muteHttpExceptions: true, contentType: up.mime, payload: bytes,
+    headers: { 'Content-Range': `bytes ${start}-${end}/${up.size}` } });
+  const code = res.getResponseCode();
+  if (code === 308) return { done: false, received: end + 1 };
+  if (code !== 200 && code !== 201) throw new Error('업로드 실패 (' + code + ')');
+  cache.remove('it_' + b.uploadId);
+  const df = DriveApp.getFileById(JSON.parse(res.getContentText()).id);
+  try { df.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (e) { }
+  const m = up.meta, now = new Date();
+  const row = { id: fmt_(now, 'yyyyMMdd-HHmmss') + '-' + Utilities.getUuid().slice(0, 6), ts: fmt_(now, "yyyy-MM-dd'T'HH:mm:ss"), date: fmt_(now, 'yyyy-MM-dd'),
+    company: m.company, category: m.category, title: m.title, memo: m.memo, url: m.url, fileName: m.fileName, fileId: df.getId(), fileUrl: df.getUrl(),
+    status: 'pending', summary: '[]', facts: '{}', hash: up.hash };
+  const lock = LockService.getScriptLock(); lock.waitLock(20000);
+  try { sheet_(CFG.ITEMS).appendRow(CFG.ITEM_COLS.map(c => row[c])); } finally { lock.releaseLock(); }
+  try {
+    const pdfOk = up.mime === 'application/pdf' && up.size <= CFG.SUM_MAX_MB * 1048576;
+    const blob = pdfOk ? df.getBlob() : null;
+    const memo = pdfOk ? m.memo : [m.memo, `(대용량 첨부 ${Math.round(up.size / 1048576)}MB — 제목·메모·링크 기준 요약, 상세는 원문 파일 확인)`].filter(Boolean).join(' ');
+    const s = summarizeItem_({ title: m.title, memo, url: m.url, text: m.text, company: m.company, category: m.category, file: { name: m.fileName } }, blob);
+    row.summary = JSON.stringify(s.summary || []); row.facts = JSON.stringify(s.facts || {}); row.status = 'done';
+  } catch (err) { row.status = 'error'; console.error(err); }
+  updateRow_(row.id, { status: row.status, summary: row.summary, facts: row.facts });
+  return { done: true, item: pubItem_(row) };
 }
 
 // ---------------- 중복 방지 ----------------

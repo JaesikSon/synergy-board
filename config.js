@@ -14,5 +14,6 @@ window.BOARD_CONFIG = {
   GONGO_CATS: ["주상복합·복합", "공동주택", "민관합동 공모"],
   GONGO_MIN_PYEONG: 1500,
   DEADLINE: "17:00",
-  MAX_FILE_MB: 15
+  MAX_FILE_MB: 15,      // 이하: 한 번에 전송 / 초과: 조각 전송
+  ITEM_MAX_MB: 100      // 자료 올리기 최대 용량
 };

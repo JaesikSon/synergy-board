@@ -189,15 +189,16 @@
       const out = $("#upload-result"); out.replaceChildren();
       const file = f.file.files[0];
       if (!file && !f.url.value.trim() && !f.text.value.trim()) { out.append(el("div", { class: "result-err" }, "파일·링크·본문 중 하나 이상 입력하세요.")); return; }
-      if (file && file.size > CFG.MAX_FILE_MB * 1048576) { out.append(el("div", { class: "result-err" }, `파일이 ${CFG.MAX_FILE_MB}MB를 넘습니다. PDF로 저장하거나 나눠 올려 주세요.`)); return; }
+      if (file && file.size > CFG.ITEM_MAX_MB * 1048576) { out.append(el("div", { class: "result-err" }, `파일이 ${CFG.ITEM_MAX_MB}MB를 넘습니다. 나눠 올리거나 압축해 주세요.`)); return; }
       const body = {
         action: "upload", company: sel.value, category: f.category.value,
         title: f.title.value.trim(), memo: f.memo.value.trim(), url: f.url.value.trim(), text: f.text.value.trim()
       };
-      if (file) body.file = { name: file.name, mime: file.type || "application/octet-stream", b64: await toB64(file) };
+      const big = file && file.size > CFG.MAX_FILE_MB * 1048576;
+      if (file && !big) body.file = { name: file.name, mime: file.type || "application/octet-stream", b64: await toB64(file) };
       const btn = $("#upload-btn"); btn.disabled = true; btn.textContent = "올리는 중… (AI 요약 포함 최대 1분)";
       try {
-        const r = await apiPost(body);
+        const r = big ? await uploadBig(body, file, btn) : await apiPost(body);
         if (f.remember.checked) store("sb_company", sel.value); else store("sb_company", null);
         out.append(el("div", { class: "result-ok" }, "등록했습니다."), itemCard(r.item));
         const keepCo = sel.value;
@@ -207,6 +208,23 @@
         out.append(el("div", { class: "result-err" }, e.message === "NO_API" ? "보드 저장소가 아직 연결되지 않았습니다." : "등록 실패: " + e.message));
       } finally { btn.disabled = false; btn.textContent = "올리기"; }
     });
+  }
+  // 15MB 초과 파일: 8MB 조각으로 나눠 올림(정기회의 자료와 같은 방식). 중복 확인용 지문은 브라우저에서 계산.
+  async function uploadBig(body, file, btn) {
+    btn.textContent = "파일 확인 중…";
+    const hash = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())))
+      .map(x => x.toString(16).padStart(2, "0")).join("");
+    const init = await apiPost(Object.assign({}, body, { action: "itemInit", fileName: file.name, mime: file.type || "application/octet-stream", size: file.size, hash }));
+    const CH = init.chunk; let r = null;
+    for (let start = 0; start < file.size; start += CH) {
+      const last = start + CH >= file.size;
+      btn.textContent = last ? "마지막 조각 전송 + AI 요약 중… (최대 1~2분)" : `올리는 중… ${Math.floor(start / file.size * 100)}%`;
+      const b64 = await toB64(file.slice(start, start + CH));
+      let tries = 0;
+      while (true) { try { r = await apiPost({ action: "itemChunk", uploadId: init.uploadId, start, b64 }); break; } catch (e) { if (++tries >= 3) throw e; await new Promise(z => setTimeout(z, 1500)); } }
+    }
+    if (!r || !r.done) throw new Error("업로드가 끝나지 않았습니다. 다시 시도해 주세요.");
+    return r;
   }
   function toB64(file) {
     return new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result).split(",")[1]); r.onerror = rej; r.readAsDataURL(file); });
