@@ -30,7 +30,12 @@
     if (!out.summary && !out.market && !out.business) out.summary = d.content;
     return out;
   }
-  const edited = () => edit && data && edit.date === data.date;
+  // 관리자 수정본은 같은 날짜이고, 자동 생성본보다 나중에 고친 경우에만 우선(브리핑을 다시 생성하면 새 생성본이 보임)
+  const edited = () => {
+    if (!edit || !data || edit.date !== data.date) return false;
+    const e = Date.parse(String(edit.editedAt || "") + "+09:00"), g = Date.parse(data.generated_at || "");
+    return isNaN(e) || isNaN(g) || e >= g;
+  };
   const current = () => edited() ? { summary: edit.summary, market: edit.market, business: edit.business } : splitSections(data);
 
   function header() {
