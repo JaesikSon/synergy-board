@@ -51,7 +51,8 @@
     left.append(live);
     if (edited()) { const t = mk("span", "bf-edited", `관리자 수정 ${hm(edit.editedAt)}`); t.title = "관리자가 직접 편집하거나 AI 수정 요청으로 고친 내용입니다"; left.append(t); }
     const right = mk("div", "bf-head-right");
-    right.append(mk("span", "muted small", `기준일: ${data.date || "미확인"} · 매일 08:30 자동 생성`));
+    const src = data.engine === "claude+openai" ? " · Claude+GPT 교차 수집" : data.engine === "openai" ? " · GPT 수집" : data.engine ? " · Claude 수집" : "";
+    right.append(mk("span", "muted small", `기준일: ${data.date || "미확인"} · 매일 08:30 자동 생성${src}`));
     const eb = mk("button", "ghost admin-only bf-btn", editing ? "편집 취소" : "직접 편집");
     eb.onclick = () => { editing = !editing; render(); };
     right.append(eb);
