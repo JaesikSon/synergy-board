@@ -92,7 +92,8 @@ function doGet(e) {
       return json_({ ok: true, meetings, protected: !!prop_('MEETING_PASSWORD') });
     }
     if (p.action === 'rules') return json_({ ok: true, rules: molitRules_() });
-    if (p.action === 'briefing') return json_({ ok: true, edit: briefEdit_(p.date), rules: briefRules_() });
+    if (p.action === 'briefing') { const gh = gongoHide_(); return json_({ ok: true, edit: briefEdit_(p.date), rules: briefRules_(), gongoHidden: gh.items.map(x => x.title).slice(-60), gongoKw: gh.kw }); }
+    if (p.action === 'gongoHide') return json_(Object.assign({ ok: true }, gongoHide_()));
     if (p.action === 'auto') {
       return json_({ ok: true, auto: parse_(prop_('MOLIT_STATUS'), null), schedule: CFG.MOLIT_HOURS.map(([h, m]) => (h < 10 ? '0' : '') + h + ':' + (m < 10 ? '0' : '') + m) });
     }
@@ -122,6 +123,8 @@ function doPost(e) {
     if (b.action === 'briefChat') { adminCheck_(b.token); return json_(Object.assign({ ok: true }, briefChat_(b))); }
     if (b.action === 'briefReset') { adminCheck_(b.token); briefReset_(b.date); return json_({ ok: true }); }
     if (b.action === 'briefRules') { adminCheck_(b.token); return json_({ ok: true, rules: setBriefRules_(b.rules) }); }
+    if (b.action === 'gongoHide') { adminCheck_(b.token); return json_(Object.assign({ ok: true }, setGongoHide_(b))); }
+    if (b.action === 'gongoKw') { adminCheck_(b.token); return json_(Object.assign({ ok: true }, setGongoKw_(b.kw))); }
     if (b.action === 'itemInit') return json_(Object.assign({ ok: true }, itemInit_(b)));
     if (b.action === 'itemChunk') return json_(Object.assign({ ok: true }, itemChunk_(b)));
     if (b.action === 'meetInit') return json_(Object.assign({ ok: true }, meetInit_(b)));
@@ -479,6 +482,7 @@ ${g || '(없음)'}`;
 function gongoFor_(p, type) {
   try {
     const j = JSON.parse(UrlFetchApp.fetch(CFG.GONGO_URL, { muteHttpExceptions: true }).getContentText());
+    const gh = gongoHide_();
     const soon = new Date(p.end); soon.setDate(soon.getDate() + 7);
     const soonStr = fmt_(soon, 'yyyy-MM-dd');
     const py = x => {
@@ -486,7 +490,7 @@ function gongoFor_(p, type) {
       const m2 = plots.length ? Math.max.apply(null, plots) : (Number(x.area) > 0 ? Number(x.area) : null);
       return m2 == null ? null : m2 / 3.305785;
     };
-    return (j.items || []).filter(x => x.kind !== '결과' && CFG.GONGO_CATS.indexOf(x.cat) >= 0)
+    return (j.items || []).filter(x => x.kind !== '결과' && CFG.GONGO_CATS.indexOf(x.cat) >= 0 && !gongoHidden_(x, gh))
       .map(x => Object.assign({}, x, { _py: py(x) }))
       .filter(x => x._py == null || x._py >= CFG.GONGO_MIN_PYEONG).filter(x => {
       const seen = String(x.first_seen || x.posted || '').slice(0, 10);
@@ -495,6 +499,35 @@ function gongoFor_(p, type) {
       return isNew || (type === 'daily' && closing);
     }).map(x => ({ org: x.ot || x.src || x.org, cat: x.cat, title: x.title, sido: x.sido, py: x._py == null ? '미확인' : Math.round(x._py) + '평', posted: x.posted, end: x.end, url: x.url })).slice(0, 40);
   } catch (e) { return []; }
+}
+
+// ---------------- 관리자: 관심 없는 공공택지 공고 제외 ----------------
+// 건별 제외(시트 gongo_hide: id·title·ts)와 제외 키워드(속성 GONGO_KW). 보드 표시·보고서·일일 브리핑에 모두 적용.
+function gongoHideSheet_() {
+  const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  let sh = ss.getSheetByName('gongo_hide');
+  if (!sh) { sh = ss.insertSheet('gongo_hide'); sh.appendRow(['id', 'title', 'ts']); sh.setFrozenRows(1); }
+  return sh;
+}
+function gongoHide_() {
+  const v = gongoHideSheet_().getDataRange().getValues().slice(1).filter(r => r[0]);
+  return { items: v.map(r => ({ id: String(r[0]), title: String(r[1] || ''), ts: tsStr_(r[2]) })), kw: parse_(prop_('GONGO_KW'), []) };
+}
+function setGongoHide_(b) {
+  const id = String(b.id || ''); if (!id) throw new Error('공고 ID가 없습니다.');
+  const sh = gongoHideSheet_(), v = sh.getDataRange().getValues();
+  for (let i = v.length - 1; i >= 1; i--) if (String(v[i][0]) === id) sh.deleteRow(i + 1);
+  if (b.hide !== false) sh.appendRow([id, String(b.title || '').slice(0, 200), fmt_(new Date(), "yyyy-MM-dd'T'HH:mm:ss")]);
+  return gongoHide_();
+}
+function setGongoKw_(kw) {
+  const list = (Array.isArray(kw) ? kw : String(kw || '').split(/[,\n]/)).map(x => String(x).trim()).filter(Boolean).slice(0, 50);
+  setProp_('GONGO_KW', JSON.stringify(list)); return gongoHide_();
+}
+function gongoHidden_(x, gh) {
+  if (gh.items.some(h => h.id === String(x.id))) return true;
+  const hay = [x.title, x.org, x.ot, x.sido, x.sgg, x.addr, x.cat].join(' ');
+  return gh.kw.some(k => hay.indexOf(k) >= 0);
 }
 
 // ---------------- 관리자 (자료 제외 · 자동수집 기준) ----------------

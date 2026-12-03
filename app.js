@@ -315,16 +315,46 @@
   }
   const isClosed = i => { const t = endTime(i); return t != null && t < Date.now(); };
 
+  // 관리자가 '관심 없음'으로 뺀 공고(건별 ID + 키워드). 모든 사용자 화면에 적용
+  let gHide = { items: [], kw: [] }, gongoRaw = [];
+  const gHidden = i => gHide.items.some(h => h.id === String(i.id)) ||
+    gHide.kw.some(k => [i.title, i.org, i.ot, i.sido, i.sgg, i.addr, i.cat].join(" ").includes(k));
+  function applyHide() { gongo = gongoRaw.filter(i => !gHidden(i)); if (gongoArchive) gongoArchive = gongoArchive.filter(i => !gHidden(i)); }
   let gongoPromise = null;
   function fetchGongo() {
-    if (!gongoPromise) gongoPromise = fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json()).then(j => {
+    if (!gongoPromise) gongoPromise = Promise.all([
+      fetch(CFG.GONGO_URL + "?t=" + Date.now()).then(r => r.json()),
+      apiGet({ action: "gongoHide" }).catch(() => ({ items: [], kw: [] }))
+    ]).then(([j, h]) => {
       const all = (j.items || []).filter(i => i.kind !== "결과");
       gongoAllCount = all.length; gongoUpdated = j.updated || "-";
       setGongoLive(j);
-      gongo = all.filter(pass).map(withArea).filter(bigEnough);
+      gHide = { items: h.items || [], kw: h.kw || [] };
+      gongoRaw = all.filter(pass).map(withArea).filter(bigEnough);
+      applyHide(); renderHideAdmin();
       return gongo;
     }).catch(e => { gongoPromise = null; throw e; });
     return gongoPromise;
+  }
+  function renderHideAdmin() {
+    const box = $("#g-hidden"); if (!box) return;
+    $("#g-kw").value = gHide.kw.join(", ");
+    $("#g-hidden-n").textContent = gHide.items.length;
+    box.replaceChildren();
+    gHide.items.slice().reverse().forEach(h => {
+      const b = el("button", { type: "button", class: "ghost bf-btn" }, "되돌리기");
+      b.addEventListener("click", () => setHide({ id: h.id, title: h.title }, false));
+      box.append(el("div", { class: "bf-rule" }, el("span", null, `${h.title} `, el("span", { class: "muted small" }, (h.ts || "").slice(0, 10))), b));
+    });
+  }
+  async function setHide(i, hide) {
+    try {
+      const r = await adminCall({ action: "gongoHide", id: String(i.id), title: i.title || "", hide });
+      gHide = { items: r.items || [], kw: r.kw || [] };
+      if (gongoArchive) gongoArchive = null;
+      applyHide(); renderHideAdmin(); renderGongo(); loaded.today = false;
+      toast(hide ? "제외했습니다. 보고서·브리핑에도 다음 생성부터 빠집니다." : "되돌렸습니다.");
+    } catch (e) { toast("실패: " + e.message); }
   }
   // 공고보드(GitHub Actions) 수집 연결 상태: 마지막 수집 시각이 16시간 안이면 가동중
   const GONGO_RUNS = ["08:00", "14:00", "18:00"];
@@ -355,7 +385,7 @@
     if (gongoArchive) return gongoArchive;
     try {
       const a = await fetch(CFG.GONGO_ARCHIVE_URL + "?t=" + Date.now()).then(r => r.json());
-      gongoArchive = (a.items || []).filter(pass).map(withArea).filter(bigEnough);
+      gongoArchive = (a.items || []).filter(pass).map(withArea).filter(bigEnough).filter(i => !gHidden(i));
     } catch (e) { gongoArchive = []; }
     return gongoArchive;
   }
@@ -374,7 +404,7 @@
     const crit = `${(CFG.GONGO_CATS || []).join("·")} · 대지 ${Number(CFG.GONGO_MIN_PYEONG || 0).toLocaleString()}평 이상`;
     let list;
     if (view === "closed") {
-      tb.replaceChildren(el("tr", null, el("td", { colspan: "8", class: "c muted" }, "불러오는 중…")));
+      tb.replaceChildren(el("tr", null, el("td", { colspan: "9", class: "c muted" }, "불러오는 중…")));
       const arch = await loadArchive();
       const seen = new Set(arch.map(i => i.id));
       list = arch.concat(gongo.filter(i => isClosed(i) && !seen.has(i.id)));
@@ -390,7 +420,7 @@
     }
     if (sido) list = list.filter(i => i.sido === sido);
     tb.replaceChildren();
-    if (!list.length) { tb.append(el("tr", null, el("td", { colspan: "8", class: "c muted" }, "해당 공고가 없습니다."))); return; }
+    if (!list.length) { tb.append(el("tr", null, el("td", { colspan: "9", class: "c muted" }, "해당 공고가 없습니다."))); return; }
     list.forEach(i => {
       const u = safeUrl(i.url);
       const endCell = view === "closed"
@@ -400,8 +430,17 @@
         el("td", { class: "c" }, i.ot || i.src || ""), el("td", { class: "c" }, i.cat || ""), el("td", null, i.title || ""), el("td", { class: "c" }, i.sido || ""),
         el("td", { class: "c" }, i._py == null ? el("span", { class: "muted" }, "미확인") : Math.round(i._py).toLocaleString()),
         el("td", { class: "c" }, i.posted || ""), endCell,
-        el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : "")));
+        el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : ""),
+        el("td", { class: "c admin-only" }, hideBtn(i))));
     });
+  }
+  function hideBtn(i) {
+    const b = el("button", { type: "button", class: "hide-btn" }, "제외");
+    b.addEventListener("click", () => {
+      if (!b.classList.contains("arm")) { b.classList.add("arm"); b.textContent = "한 번 더"; setTimeout(() => { b.classList.remove("arm"); b.textContent = "제외"; }, 3000); return; }
+      setHide(i, true);
+    });
+    return b;
   }
   $("#g-view").addEventListener("change", renderGongo);
   $("#g-sido").addEventListener("change", renderGongo);
@@ -640,6 +679,15 @@
       if (document.body.classList.contains("admin")) { try { sessionStorage.removeItem("sb_admin"); } catch (e) { } setAdmin(false); return; }
       const t = await askPw("자료 제외·자동수집 기준·브리핑 편집", "admin");
       if (t) { setAdmin(true); toast("관리자 모드를 켰습니다."); }
+    });
+    $("#g-kw-save").addEventListener("click", async () => {
+      const msg = $("#g-kw-msg"); msg.textContent = "저장 중…";
+      try {
+        const r = await adminCall({ action: "gongoKw", kw: $("#g-kw").value });
+        gHide = { items: r.items || [], kw: r.kw || [] }; gongoArchive = null;
+        applyHide(); renderHideAdmin(); renderGongo(); loaded.today = false;
+        msg.textContent = `저장했습니다 (키워드 ${gHide.kw.length}개).`;
+      } catch (e) { msg.textContent = "저장 실패: " + e.message; }
     });
     $("#rule-save").addEventListener("click", async () => {
       const msg = $("#rule-msg"); msg.textContent = "저장 중…";

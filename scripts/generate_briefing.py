@@ -26,9 +26,15 @@ try:
     api = os.getenv("BOARD_API_URL", "")
     if api:
         with urllib.request.urlopen(api + "?action=briefing", timeout=30) as r:
-            rules = json.loads(r.read().decode("utf-8")).get("rules") or []
+            j = json.loads(r.read().decode("utf-8"))
+        rules = j.get("rules") or []
         if rules:
             admin_rules = "관리자 상시 지시사항(위 기준보다 우선 적용, 단 사실 확인 원칙은 유지):\n" + "\n".join(f"- {x}" for x in rules[:30]) + "\n"
+        hid, kw = j.get("gongoHidden") or [], j.get("gongoKw") or []
+        if hid or kw:
+            admin_rules += "관리자가 '관심 없음'으로 제외한 공고(사업정보·핵심 요약에 쓰지 말 것):\n" + "\n".join(f"- {x}" for x in hid[:60]) + "\n"
+            if kw:
+                admin_rules += "제외 키워드(공고명·기관·지역·용도에 포함되면 사업정보·핵심 요약에서 제외): " + ", ".join(kw[:50]) + "\n"
 except Exception as e:
     print("admin rules unavailable:", e)
 
