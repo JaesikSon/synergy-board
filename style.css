@@ -215,3 +215,5 @@ details.briefing-sources summary{cursor:pointer;font-size:13px;font-weight:700;c
 .bf-rule{display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12.5px;padding:3px 0}
 .g-admin{border:1px dashed #c9a227;background:#fffdf5;border-radius:10px;padding:10px 14px;margin:12px 0}.g-admin h3{font-size:14px;margin:0 0 6px;color:var(--navy)}.g-admin textarea{width:100%;box-sizing:border-box}
 body.admin th.admin-only,body.admin td.admin-only{display:table-cell!important}
+a.admin-btn{text-decoration:none;display:inline-block;margin-right:6px}
+body.admin a.admin-btn{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.35);font-weight:400}

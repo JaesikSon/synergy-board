@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>사용 안내 · 시너지협의체 정보공유 보드</title>
+<link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
+<link rel="stylesheet" href="style.css?v=15">
+<style>
+  .man{max-width:880px;margin:0 auto}
+  .man .card{margin-bottom:16px}
+  .man h2{font-size:18px;margin:0 0 10px;color:var(--navy)}
+  .man h3{font-size:15px;margin:18px 0 8px;color:var(--navy)}
+  .man p,.man li{font-size:14px;line-height:1.75}
+  .toc{display:flex;flex-wrap:wrap;gap:8px;margin:0;padding:0;list-style:none}
+  .toc a{display:inline-block;padding:6px 12px;border:1px solid var(--line);border-radius:16px;background:#fff;color:var(--navy);text-decoration:none;font-size:13px;font-weight:700}
+  .toc a:hover{background:var(--tint)}
+  .flow{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+  .flow div{background:var(--tint);border-radius:10px;padding:12px;text-align:center;font-size:13.5px;line-height:1.6}
+  .flow b{display:block;font-size:17px;color:var(--navy)}
+  ol.steps{counter-reset:s;list-style:none;padding:0;margin:8px 0}
+  ol.steps>li{counter-increment:s;position:relative;padding:8px 0 8px 40px;border-bottom:1px dashed var(--line)}
+  ol.steps>li:last-child{border-bottom:0}
+  ol.steps>li::before{content:counter(s);position:absolute;left:0;top:8px;width:26px;height:26px;border-radius:50%;background:var(--navy);color:#fff;font-weight:700;font-size:13px;display:flex;align-items:center;justify-content:center}
+  .ui{display:inline-block;padding:0 7px;border:1px solid #b9c4d6;border-radius:5px;background:#f4f7fb;font-size:12.5px;font-weight:700;color:#1f3a5f;white-space:nowrap}
+  .tip,.warn{border-radius:8px;padding:10px 14px;margin:10px 0;font-size:13.5px;line-height:1.7}
+  .tip{background:#eef6ee;border-left:4px solid #2e7d32}
+  .warn{background:#fff4e5;border-left:4px solid #e08a00}
+  .man table{border-collapse:collapse;width:100%;font-size:13.5px;margin:8px 0}
+  .man th,.man td{border:1px solid var(--line);padding:7px 10px;text-align:left;vertical-align:top;line-height:1.6}
+  .man th{background:var(--tint);color:var(--navy);white-space:nowrap}
+  details.faq{border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:8px 0;background:#fff}
+  details.faq summary{cursor:pointer;font-weight:700;font-size:14px;color:var(--navy)}
+  details.faq p{margin:8px 0 0}
+  .back{font-size:13px}
+  @media(max-width:640px){.flow{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap top-inner">
+    <div>
+      <h1>사용 안내</h1>
+      <p class="sub">시너지협의체 정보공유 보드 · 5개사 공용</p>
+    </div>
+    <div class="top-right"><a class="admin-btn back" href="./">← 보드로 돌아가기</a></div>
+  </div>
+</header>
+
+<main class="wrap man">
+  <div class="card">
+    <h2>한눈에 보기</h2>
+    <div class="flow">
+      <div><b>매일 17:00까지</b>각사 담당자가<br>사업정보·시장정책 자료 올리기</div>
+      <div><b>17:00</b>AI가 일간 보고서 자동 작성<br>(금요일 주간, 말일 월간)</div>
+      <div><b>다음 날 08:30</b>일일 브리핑 자동 생성<br>보드에서 보고서·브리핑 확인</div>
+    </div>
+    <p class="muted small" style="margin-top:10px">로그인·회원가입이 없습니다. 주소만 알면 누구나 보고 올릴 수 있습니다. 비밀번호는 <b>정기회의 자료 내려받기</b>와 <b>관리자 기능</b>에만 필요합니다.</p>
+    <ul class="toc">
+      <li><a href="#upload">자료 올리기</a></li>
+      <li><a href="#reports">보고서 보기</a></li>
+      <li><a href="#meet-up">회의자료 올리기</a></li>
+      <li><a href="#meet-down">회의자료 내려받기</a></li>
+      <li><a href="#today">오늘 현황·브리핑</a></li>
+      <li><a href="#gongo">공공택지 공고</a></li>
+      <li><a href="#faq">자주 묻는 질문</a></li>
+    </ul>
+  </div>
+
+  <div class="card" id="upload">
+    <h2>1. 자료 올리기 <span class="muted small">— 보고서에 들어갈 자료는 여기서 올립니다</span></h2>
+    <div class="warn"><b>보고서는 직접 올리는 것이 아닙니다.</b> 공고문·보도자료·기사 같은 <b>원문 자료</b>를 <span class="ui">자료 올리기</span>에 올리면, 17:00에 AI가 그날 자료를 모아 보고서를 만듭니다.</div>
+    <ol class="steps">
+      <li>위쪽 탭에서 <span class="ui">자료 올리기</span>를 누릅니다.</li>
+      <li><b>분류</b>를 고릅니다.
+        <table><tr><th>사업정보</th><td>토지 매각·공급공고, 입찰, 민관합동 공모 등 <b>우리가 참여를 검토할 사업</b></td></tr>
+        <tr><th>시장·정책</th><td>공급대책, 세제, PF·금리, 시장동향 등 <b>정책·시장 흐름</b></td></tr></table>
+      </li>
+      <li><b>회사</b>를 고르고 <b>제목</b>을 적습니다. <span class="muted small">('이 기기에서 회사 선택 기억'을 켜 두면 다음부터 회사가 자동 선택됩니다)</span></li>
+      <li><b>한 줄 메모</b>에 왜 공유하는지 적습니다. 예) <i>12월 입찰, 수도권 공동주택용지 4필지</i></li>
+      <li>원문을 넣습니다. <b>파일·링크·본문 중 하나만 있어도 됩니다.</b>
+        <ul>
+          <li><b>파일</b>: PDF·이미지가 가장 정확하게 요약됩니다. 한글·워드·엑셀·PPT도 올릴 수 있지만 AI는 제목·메모 위주로 요약합니다.</li>
+          <li><b>링크</b>: 기사·보도자료 주소를 붙여 넣습니다.</li>
+          <li><b>본문 붙여넣기</b>: 링크가 로그인이 필요한 사이트(유료 기사 등)라면 본문을 복사해 붙여 넣으세요.</li>
+        </ul>
+      </li>
+      <li><span class="ui">올리기</span>를 누르고 <b>완료 메시지가 나올 때까지 창을 닫지 마세요.</b> AI 요약까지 보통 30초~1분, 큰 파일은 진행률(%)이 버튼에 표시됩니다.</li>
+    </ol>
+    <h3>공공택지 공고를 올릴 때 (가장 쉬운 방법)</h3>
+    <ol class="steps">
+      <li><span class="ui">공공택지 공고에서 불러오기</span> 칸에 지역·공고명을 검색합니다. 예) <i>남청주</i></li>
+      <li>목록에서 공고를 고르고 <span class="ui">불러오기</span>를 누르면 제목·원문 링크·면적·공급가격·일정·필지가 자동으로 채워집니다.</li>
+      <li><b>한 줄 메모만</b> 남기고 <span class="ui">올리기</span>.</li>
+    </ol>
+    <table>
+      <tr><th>파일 용량</th><td>최대 <b>100MB</b>. 15MB가 넘으면 자동으로 나눠 올립니다.<br>22MB 이하 PDF는 AI가 원문 전체를 읽고, 더 크면 제목·메모 기준으로 요약합니다(원본 파일은 그대로 저장).</td></tr>
+      <tr><th>중복 등록</th><td>최근 90일 안에 <b>같은 파일·같은 링크</b>가 있으면 "이미 등록된 자료입니다"라고 막힙니다. 누가 언제 올렸는지 함께 표시되니 그 자료를 보시면 됩니다. 같은 원문은 사업정보·시장정책 중 한 곳에 한 번만 올립니다.</td></tr>
+      <tr><th>마감 시간</th><td>그날 일간 보고서에 넣으려면 <b>17:00 전</b>에 올리세요. 17:00 이후에 올린 자료는 그날 일간 보고서에서 빠지고 주간·월간 보고서에 반영됩니다.</td></tr>
+    </table>
+    <div class="warn">대외비·개인정보가 담긴 자료는 올리지 마세요. 링크를 아는 사람은 누구나 볼 수 있습니다.</div>
+  </div>
+
+  <div class="card" id="reports">
+    <h2>2. 보고서 보기</h2>
+    <ol class="steps">
+      <li><span class="ui">보고서</span> 탭에서 <span class="ui">일간</span>·<span class="ui">주간</span>·<span class="ui">월간</span>으로 걸러 보고, 목록에서 보고서를 누르면 오른쪽에 열립니다.</li>
+      <li>출력·보관이 필요하면 <span class="ui">인쇄·PDF</span>를 누르고 인쇄 창에서 'PDF로 저장'을 고릅니다.</li>
+      <li>17:00 전에 미리 보고 싶으면 <span class="ui">보고서 지금 만들기</span>를 펼쳐 종류를 고르고 <span class="ui">생성</span>. <span class="muted small">(보고서 생성은 5분에 한 번만 됩니다)</span></li>
+    </ol>
+    <table>
+      <tr><th>일간</th><td>평일 17:00 자동. 그날 등록분 + 신규·마감 임박 공공택지 공고 (월요일은 주말 등록분 포함)</td></tr>
+      <tr><th>주간</th><td>금요일 17:00 자동</td></tr>
+      <tr><th>월간</th><td>매월 마지막 평일 17:00 자동</td></tr>
+    </table>
+  </div>
+
+  <div class="card" id="meet-up">
+    <h2>3. 정기회의 자료 올리기</h2>
+    <div class="tip">올리기는 <b>비밀번호 없이 누구나</b> 할 수 있습니다.</div>
+    <ol class="steps">
+      <li><span class="ui">정기회의 자료</span> 탭 왼쪽 <b>회의자료 올리기</b>에서 <b>회의일</b>을 고릅니다. <span class="muted small">(파일을 올린 날이 아니라 <b>회의가 열린 날</b>)</span></li>
+      <li><b>구분</b>(실무급·책임급·기타), <b>제목</b>, <b>올리는 회사</b>, 필요하면 <b>메모</b>를 적습니다. 예) 제목 <i>261126 시너지협의체 책임급(취합)</i>, 메모 <i>각사 회신 반영본</i></li>
+      <li>점선 상자에 파일을 <b>끌어다 놓거나</b> 눌러서 고릅니다. PPT·PDF·엑셀·워드·한글·ZIP·이미지, <b>최대 300MB</b>.</li>
+      <li><span class="ui">올리기</span>를 누르면 진행 막대가 차오릅니다. <b>100%가 되고 완료 메시지가 나올 때까지 창을 닫거나 다른 탭으로 이동하지 마세요.</b> (100MB 기준 수 분 걸릴 수 있습니다)</li>
+      <li>완료되면 오른쪽 목록의 해당 회의일 아래에 표시됩니다.</li>
+    </ol>
+    <div class="warn">수정본을 다시 올릴 때는 제목이나 메모에 <b>(수정)</b>, <b>v2</b> 등을 붙여 구분하세요. 잘못 올린 파일은 지울 수 없으니 관리자에게 삭제를 요청하세요.</div>
+  </div>
+
+  <div class="card" id="meet-down">
+    <h2>4. 정기회의 자료 내려받기</h2>
+    <ol class="steps">
+      <li><span class="ui">정기회의 자료</span> 탭 오른쪽 목록에서 파일 옆 <span class="ui">내려받기</span>를 누릅니다.</li>
+      <li><b>다운로드 패스워드</b> 창이 뜨면 담당자에게 받은 비밀번호를 넣고 <span class="ui">확인</span>.</li>
+      <li>버튼에 진행률(%)이 표시되고, 끝나면 브라우저 다운로드 폴더에 <b>원래 파일 이름</b>으로 저장됩니다.</li>
+    </ol>
+    <table>
+      <tr><th>비밀번호 유지</th><td>한 번 맞게 넣으면 <b>1시간 동안</b> 같은 창에서 다른 파일을 비밀번호 없이 받을 수 있습니다. 브라우저를 닫으면 다시 넣어야 합니다.</td></tr>
+      <tr><th>잠금</th><td>비밀번호를 <b>10번 틀리면 10분간</b> 내려받기가 잠깁니다. 잠시 후 다시 시도하세요.</td></tr>
+      <tr><th>비밀번호 문의</th><td>비밀번호는 보드에 적혀 있지 않습니다. 시너지협의체 담당자에게 문의하세요.</td></tr>
+    </table>
+    <div class="tip">휴대폰에서도 내려받을 수 있지만, 큰 PPT는 PC에서 받는 것이 빠르고 안정적입니다.</div>
+  </div>
+
+  <div class="card" id="today">
+    <h2>5. 오늘 현황 · 일일 브리핑</h2>
+    <ul>
+      <li>보드를 열면 처음 보이는 화면입니다. 맨 위 <b>Daily Briefing</b>은 매일 08:30에 AI가 웹을 검색해 자동으로 만듭니다.
+        <ul><li><b>핵심 요약</b>(위) · <b>시장정보</b>(왼쪽 아래) · <b>사업정보</b>(오른쪽 아래). 아래 두 칸은 칸 안에서 스크롤합니다.</li>
+        <li><b>★주목</b>: 수도권 · 대지 1,500평 이상 · 공동주택 건축 가능, 세 조건을 모두 갖춘 토지</li>
+        <li>근거 기사·공고는 맨 아래 <span class="ui">공식자료 및 참고 출처</span>를 펼쳐 확인합니다.</li></ul></li>
+      <li>초록색 <b>실시간 모니터링 가동중</b> 표시는 자동 수집이 정상이라는 뜻입니다. 빨간색 <b>확인 필요</b>가 보이면 담당자에게 알려 주세요.</li>
+      <li><b>회사별 등록 현황</b>은 <span class="ui">이번 주</span>·<span class="ui">이번 달</span>로 각사 등록 건수를 보여 줍니다.</li>
+      <li><b>국토교통부 보도자료</b>는 하루 3번(09:00·13:00·16:30) 자동으로 모아 요약합니다. 따로 올리지 않아도 됩니다.</li>
+    </ul>
+  </div>
+
+  <div class="card" id="gongo">
+    <h2>6. 공공택지 공고</h2>
+    <ul>
+      <li>LH·SH·GH·지방공사·온비드 공고를 하루 3번(08·14·18시) 자동으로 모읍니다. <b>주상복합·공동주택·민관합동 공모, 대지 1,500평 이상</b>만 보여 줍니다.</li>
+      <li><b>보기</b>: <span class="ui">신규(최근 3일)</span> · <span class="ui">7일 내 마감</span> · <span class="ui">공고중 전체</span> · <span class="ui">마감·종료</span>(낙찰·유찰 결과 포함). 처음 화면에 아무것도 없으면 <span class="ui">공고중 전체</span>로 바꿔 보세요.</li>
+      <li>면적이 공고에 없으면 '미확인'으로 표시됩니다. <b>입찰 전에는 반드시 <span class="ui">열기</span>로 원문 공고를 확인</b>하세요.</li>
+      <li>검토할 공고는 <a href="#upload">자료 올리기</a>의 '공공택지 공고에서 불러오기'로 한 줄 메모와 함께 공유하세요.</li>
+    </ul>
+  </div>
+
+  <div class="card" id="faq">
+    <h2>7. 자주 묻는 질문</h2>
+    <details class="faq"><summary>사업정보와 시장·정책, 어디에 올려야 하나요?</summary>
+      <p>특정 토지·사업에 <b>입찰·참여를 검토</b>할 내용이면 사업정보, 여러 사업에 두루 영향을 주는 <b>정책·제도·시장 흐름</b>이면 시장·정책입니다. 애매하면 사업정보에 올리세요. 같은 원문을 두 곳에 올리면 중복으로 막힙니다.</p></details>
+    <details class="faq"><summary>"이미 등록된 자료입니다"라고 나와요.</summary>
+      <p>최근 90일 안에 누군가 같은 파일이나 같은 링크를 올렸다는 뜻입니다. 메시지에 나온 회사·날짜·제목으로 <span class="ui">자료 목록</span>에서 찾아보세요. 내용이 바뀐 수정본이라면 파일이 달라 정상 등록됩니다.</p></details>
+    <details class="faq"><summary>올렸는데 'AI 요약 실패'로 나와요.</summary>
+      <p>자료 목록에 'AI 요약 실패 — 원문을 확인하세요'로 보이면, 자료는 저장되었고 AI 요약만 실패한 경우입니다. 보고서에는 제목·메모로 반영됩니다. 스캔 이미지로만 된 PDF, 암호가 걸린 파일, 한글(hwp) 파일은 요약이 부정확할 수 있으니 <b>한 줄 메모를 충실히</b> 적어 주세요.</p></details>
+    <details class="faq"><summary>올린 자료를 고치거나 지우고 싶어요.</summary>
+      <p>일반 사용자는 수정·삭제할 수 없습니다(실수로 남의 자료가 지워지는 것을 막기 위함). 관리자에게 요청하면 목록·보고서에서 제외할 수 있습니다. 고친 자료는 새로 올리세요.</p></details>
+    <details class="faq"><summary>올리는 도중 창을 닫았어요.</summary>
+      <p>완료 메시지가 나오기 전에 닫았다면 등록되지 않았을 수 있습니다. <span class="ui">자료 목록</span>(또는 정기회의 목록)에 없으면 처음부터 다시 올리세요. 이미 올라가 있는데 다시 올리면 중복으로 막히니 걱정하지 않아도 됩니다.</p></details>
+    <details class="faq"><summary>내려받기 비밀번호를 모르겠어요 / 잠겼어요.</summary>
+      <p>비밀번호는 시너지협의체 담당자에게 문의하세요. 10번 틀리면 10분 잠기며, 시간이 지나면 자동으로 풀립니다.</p></details>
+    <details class="faq"><summary>화면이 예전 그대로이거나 새 기능이 안 보여요.</summary>
+      <p>브라우저가 이전 화면을 기억하고 있는 것입니다. PC는 <b>Ctrl + F5</b>(맥은 Cmd + Shift + R), 휴대폰은 새로고침을 해 주세요.</p></details>
+    <details class="faq"><summary>휴대폰에서도 쓸 수 있나요?</summary>
+      <p>네. 보기·올리기·내려받기 모두 됩니다. 휴대폰 홈 화면에 보드 주소를 추가해 두면 앱처럼 열 수 있습니다.</p></details>
+    <details class="faq"><summary>카카오톡 단톡방 자료는 어떻게 하나요?</summary>
+      <p>단톡방 내용은 자동으로 가져올 수 없습니다. 공유할 자료(PDF·링크)는 <span class="ui">자료 올리기</span>로 등록해 주세요. 그래야 보고서와 브리핑에 반영됩니다.</p></details>
+  </div>
+
+  <div class="card">
+    <h2>관리자 기능 <span class="muted small">— 관리자 비밀번호를 받은 담당자만</span></h2>
+    <ul>
+      <li>오른쪽 위 <span class="ui">관리자</span> → 비밀번호 입력. 다시 누르면 꺼집니다.</li>
+      <li><b>자료 목록</b>: 자료 옆 <span class="ui">제외</span>(두 번 눌러 확정), 국토부 보도자료 자동수집 키워드 편집</li>
+      <li><b>정기회의 자료</b>: 파일 옆 <span class="ui">삭제</span>(두 번 눌러 확정, Drive 휴지통에서 30일 내 복구 가능)</li>
+      <li><b>일일 브리핑</b>: <span class="ui">직접 편집</span>, 아래 채팅창으로 AI에게 수정 요청, '내일 브리핑부터 계속 반영' 상시 지시, <span class="ui">원본으로</span></li>
+      <li><b>공공택지 공고</b>: 관심 없는 공고 <span class="ui">제외</span>, 제외 키워드 저장, 제외 목록 되돌리기</li>
+    </ul>
+  </div>
+
+  <p class="muted small" style="text-align:center;margin:20px 0 40px">문의: 시너지협의체 담당자(코리아디앤아이) · <a href="./">보드로 돌아가기</a></p>
+</main>
+</body>
+</html>
