@@ -317,7 +317,8 @@
 
   // 관리자가 '관심 없음'으로 뺀 공고(건별 ID + 키워드). 모든 사용자 화면에 적용
   let gHide = { items: [], kw: [] }, gongoRaw = [];
-  const gHidden = i => gHide.items.some(h => h.id === String(i.id)) ||
+  const gHidden = i => (CFG.GONGO_NONLAND || []).some(k => String(i.title || "").includes(k)) ||
+    gHide.items.some(h => h.id === String(i.id)) ||
     gHide.kw.some(k => [i.title, i.org, i.ot, i.sido, i.sgg, i.addr, i.cat].join(" ").includes(k));
   function applyHide() { gongo = gongoRaw.filter(i => !gHidden(i)); if (gongoArchive) gongoArchive = gongoArchive.filter(i => !gHidden(i)); }
   let gongoPromise = null;
