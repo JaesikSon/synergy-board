@@ -644,7 +644,14 @@
       }
       const url = URL.createObjectURL(new Blob(parts, { type: mime }));
       const a = el("a", { href: url, download: m.fileName }); document.body.append(a); a.click(); a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
+      // 자동 저장이 막히는 브라우저 대비: 직접 누르는 저장 링크를 함께 띄움(10분 유지)
+      const old = document.getElementById("dl-ready"); if (old) old.remove();
+      const box = el("div", { id: "dl-ready", class: "dl-ready" },
+        el("span", null, "다운로드가 시작되지 않으면 → "),
+        el("a", { href: url, download: m.fileName }, `${m.fileName} 저장`),
+        el("button", { type: "button", class: "ghost", onclick: () => box.remove() }, "닫기"));
+      document.body.append(box);
+      setTimeout(() => { URL.revokeObjectURL(url); box.remove(); }, 600000);
     } catch (e) { toast("내려받기 실패: " + e.message); }
     finally { btn.disabled = false; btn.textContent = label; }
   }
@@ -705,6 +712,14 @@
   // 일일 브리핑(briefing.js)에서 쓰는 공용 함수
   window.SB = { apiGet, adminCall, toast, isAdmin: () => document.body.classList.contains("admin") };
   initUpload(); initFilters(); initReports(); initPicker(); initMeetings(); initAdmin();
+  // 카카오톡 등 앱 안 브라우저는 파일 저장이 막힘 → 카카오톡이면 외부 브라우저로 다시 열기, 그 밖의 인앱 브라우저는 안내
+  (function () {
+    const ua = navigator.userAgent || "";
+    if (/KAKAOTALK/i.test(ua)) { location.href = "kakaotalk://web/openExternal?url=" + encodeURIComponent(location.href); return; }
+    if (/(NAVER\(inapp|Line\/|Instagram|FBAN|FBAV|; wv\))/i.test(ua)) {
+      const n = $("#lock-note"); if (n) n.textContent = "⚠ 앱 안 브라우저에서는 내려받기가 안 됩니다. 크롬·엣지·사파리로 열어 주세요.";
+    }
+  })();
   // 주소 끝에 #meet-auth: 정기회의 탭을 열고 다운로드 패스워드 창을 바로 띄움(회의 직전 일괄 내려받기용)
   if (location.hash === "#meet-auth") setTimeout(() => {
     const t = document.querySelector('[data-tab="meet"]'); if (t) t.click();
