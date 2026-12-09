@@ -705,6 +705,12 @@
   // 일일 브리핑(briefing.js)에서 쓰는 공용 함수
   window.SB = { apiGet, adminCall, toast, isAdmin: () => document.body.classList.contains("admin") };
   initUpload(); initFilters(); initReports(); initPicker(); initMeetings(); initAdmin();
+  // 주소 끝에 #meet-auth: 정기회의 탭을 열고 다운로드 패스워드 창을 바로 띄움(회의 직전 일괄 내려받기용)
+  if (location.hash === "#meet-auth") setTimeout(() => {
+    const t = document.querySelector('[data-tab="meet"]'); if (t) t.click();
+    let have = null; try { have = sessionStorage.getItem("sb_dl"); } catch (e) { }
+    if (!have) askPw("정기회의 자료 전체", "dl").then(tok => { if (tok) toast("확인되었습니다. 1시간 동안 패스워드 없이 내려받을 수 있습니다."); });
+  }, 300);
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
   showTab(["today", "upload", "items", "reports", "gongo", "meet"].includes(start) ? start : "today");
