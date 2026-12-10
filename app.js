@@ -50,10 +50,27 @@
   function showTab(name) {
     $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
     $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== "tab-" + name));
-    if (!loaded[name]) { loaded[name] = true; ({ today: loadToday, items: loadItems, reports: loadReports, gongo: loadGongo, meet: loadMeetings })[name]?.(); }
+    if (!loaded[name]) { loaded[name] = true; ({ today: loadToday, items: loadItems, reports: loadReports, gongo: loadGongo, meet: loadMeetings, diy: () => openDiy() })[name]?.(); }
     try { history.replaceState(null, "", "#" + name); } catch (e) { }
   }
   $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+
+  // ---------- 사업성 DIY (공고보드 diy.html을 그대로 넣어 사용, 같은 사이트 주소라 높이 자동 맞춤) ----------
+  const DIY_URL = "https://jaesikson.github.io/gongo-board/diy.html";
+  let diyObs = null;
+  function openDiy(noticeId) {
+    const f = $("#diy-frame"); if (!f) return;
+    const q = "?embed=1" + (noticeId ? "&notice=" + encodeURIComponent(noticeId) : "");
+    if (noticeId || !f.src) f.src = DIY_URL + q;
+    $("#diy-open").href = DIY_URL + (noticeId ? "?notice=" + encodeURIComponent(noticeId) : "");
+    f.onload = () => {
+      try {
+        const d = f.contentDocument; const fit = () => { f.style.height = Math.max(700, d.documentElement.scrollHeight + 20) + "px"; };
+        fit(); if (diyObs) diyObs.disconnect(); diyObs = new ResizeObserver(fit); diyObs.observe(d.body);
+      } catch (e) { f.style.height = "1400px"; }
+    };
+  }
+  function diyFor(i) { showTab("diy"); openDiy(i.id); }
 
   // ---------- 시계 ----------
   function tick() {
@@ -431,9 +448,14 @@
         el("td", { class: "c" }, i.ot || i.src || ""), el("td", { class: "c" }, i.cat || ""), el("td", null, i.title || ""), el("td", { class: "c" }, i.sido || ""),
         el("td", { class: "c" }, i._py == null ? el("span", { class: "muted" }, "미확인") : Math.round(i._py).toLocaleString()),
         el("td", { class: "c" }, i.posted || ""), endCell,
-        el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : ""),
+        el("td", { class: "c" }, u ? el("a", { href: u, target: "_blank", rel: "noopener" }, "열기") : "", " ", diyBtn(i)),
         el("td", { class: "c admin-only" }, hideBtn(i))));
     });
+  }
+  function diyBtn(i) {
+    const b = el("button", { type: "button", class: "diy-btn", title: "이 공고로 사업성 DIY 시작" }, "DIY");
+    b.addEventListener("click", () => diyFor(i));
+    return b;
   }
   function hideBtn(i) {
     const b = el("button", { type: "button", class: "hide-btn" }, "제외");

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>시너지협의체 정보공유 보드</title>
 <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
-<link rel="stylesheet" href="style.css?v=16">
+<link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
 <header class="top">
@@ -23,6 +23,7 @@
     <button data-tab="reports">보고서</button>
     <button data-tab="gongo">공공택지 공고</button>
     <button data-tab="meet">정기회의 자료</button>
+    <button data-tab="diy">사업성 DIY</button>
   </nav>
 </header>
 
@@ -144,6 +145,17 @@
   </section>
 
   <!-- 정기회의 자료 -->
+  <section id="tab-diy" class="panel hidden">
+    <div class="card">
+      <div class="report-head">
+        <h2>사업성 DIY</h2>
+        <span class="muted small">지번·설계개요·분양가만 넣으면 사업성 엑셀을 만들어 줍니다 · 공고보드와 같은 기능</span>
+        <a class="small" id="diy-open" href="https://jaesikson.github.io/gongo-board/diy.html" target="_blank" rel="noopener">새 창으로 열기 ↗</a>
+      </div>
+      <iframe id="diy-frame" title="사업성 DIY" loading="lazy"></iframe>
+    </div>
+  </section>
+
   <section id="tab-meet" class="panel hidden">
     <div class="grid-side">
       <div class="card">
@@ -218,7 +230,7 @@
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="config.js?v=6"></script>
-<script src="app.js?v=20"></script>
+<script src="app.js?v=21"></script>
 <script src="briefing.js?v=8"></script>
 </body>
 </html>
