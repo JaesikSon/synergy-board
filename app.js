@@ -48,12 +48,14 @@
   // ---------- 탭 ----------
   const loaded = {};
   function showTab(name) {
-    $$("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
+    $$("#tabs button[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === name));
     $$(".panel").forEach(p => p.classList.toggle("hidden", p.id !== "tab-" + name));
     if (!loaded[name]) { loaded[name] = true; ({ today: loadToday, items: loadItems, reports: loadReports, gongo: loadGongo, meet: loadMeetings, diy: () => openDiy() })[name]?.(); }
     try { history.replaceState(null, "", "#" + name); } catch (e) { }
   }
-  $$("#tabs button").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $$("#tabs button[data-tab]").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  // 공공택지 공고: 매각공고 웹사이트를 새 창으로 열기(보드 화면은 그대로)
+  $$("#tabs button[data-link='gongo']").forEach(b => b.addEventListener("click", () => window.open(CFG.GONGO_SITE, "_blank", "noopener")));
 
   // ---------- 사업성 DIY (공고보드 diy.html을 그대로 넣어 사용, 같은 사이트 주소라 높이 자동 맞춤) ----------
   const DIY_URL = "https://jaesikson.github.io/gongo-board/diy.html";
@@ -750,5 +752,5 @@
   }, 300);
   tick(); setInterval(tick, 30000);
   const start = (location.hash || "#today").slice(1);
-  showTab(["today", "upload", "items", "reports", "gongo", "meet"].includes(start) ? start : "today");
+  showTab(["today", "upload", "items", "reports", "meet", "diy"].includes(start) ? start : "today");
 })();
