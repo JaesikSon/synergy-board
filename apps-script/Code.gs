@@ -62,7 +62,9 @@ function setup() {
   if (miss.length) Logger.log('아직 비어 있는 스크립트 속성: ' + miss.join(', '));
 }
 
-function sheet_(name) { return SpreadsheetApp.openById(prop_('SHEET_ID')).getSheetByName(name); }
+let SS_ = null; // 한 번 실행하는 동안 시트 파일은 한 번만 엽니다(열 때마다 0.3~0.5초)
+function ss_() { return SS_ || (SS_ = SpreadsheetApp.openById(prop_('SHEET_ID'))); }
+function sheet_(name) { return ss_().getSheetByName(name); }
 function rows_(name, cols) {
   const v = sheet_(name).getDataRange().getValues(); v.shift();
   return v.filter(r => r[0]).map(r => { const o = {}; cols.forEach((c, i) => o[c] = r[i]); return o; });
@@ -78,9 +80,43 @@ function pubItem_(r) {
 }
 
 // ---------------- 웹 앱 ----------------
+// 조회 캐시: 보드 첫 화면에 필요한 것을 'home' 한 번으로 묶고 결과를 보관합니다.
+// 키에 버전을 넣어, 내용이 바뀌면(bust_) 이전 캐시는 저절로 버려집니다. 시트를 손으로 고친 경우는 최대 1시간 뒤 반영.
+const CACHE_SEC = 3600;
+function ver_() {
+  const c = CacheService.getScriptCache(); let v = c.get('data_ver');
+  if (!v) { v = Utilities.getUuid().slice(0, 8); c.put('data_ver', v, 21600); }
+  return v;
+}
+function bust_() { try { CacheService.getScriptCache().put('data_ver', Utilities.getUuid().slice(0, 8), 21600); } catch (e) { console.error(e); } }
+function cached_(name, make) {
+  const c = CacheService.getScriptCache(), key = 'g_' + ver_() + '_' + name;
+  const hit = c.get(key);
+  if (hit) return Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(hit), 'application/x-gzip')).getDataAsString('UTF-8');
+  const text = JSON.stringify(make());
+  try { c.put(key, Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(text, 'application/json')).getBytes()), CACHE_SEC); } catch (e) { /* 100KB 초과 시 캐시 없이 응답 */ }
+  return text;
+}
+function home_() {
+  const today = fmt_(new Date(), 'yyyy-MM-dd');
+  return cached_('home_' + today, () => {
+    const get = a => { const o = JSON.parse(route_(a).getContent()); if (!o.ok) throw new Error(o.error); delete o.ok; return o; };
+    const reports = get({ action: 'reports' }).reports;
+    return { ok: true, day: today, list: get({ action: 'list', days: 31 }), auto: get({ action: 'auto' }), reports: { reports },
+      report: reports.length ? get({ action: 'report', id: reports[0].id }) : null, meetings: get({ action: 'meetings' }),
+      briefing: get({ action: 'briefing' }), gongoHide: get({ action: 'gongoHide' }), rules: get({ action: 'rules' }) };
+  });
+}
 function doGet(e) {
+  const p = (e && e.parameter) || {};
+  if (p.action === 'home') {
+    try { return ContentService.createTextOutput(home_()).setMimeType(ContentService.MimeType.JSON); }
+    catch (err) { return json_({ ok: false, error: String(err.message || err) }); }
+  }
+  return route_(p);
+}
+function route_(p) {
   try {
-    const p = e.parameter || {};
     if (p.action === 'list') {
       const days = Math.max(1, Math.min(400, Number(p.days) || 7));
       const from = new Date(); from.setDate(from.getDate() - (days - 1));
@@ -114,6 +150,16 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  const out = post_(e);
+  try {
+    const a = String(JSON.parse(e.postData.contents || '{}').action || '');
+    const readOnly = /^(meetGet|meetAuth|adminAuth|itemInit|meetInit)$/.test(a);
+    const midChunk = /Chunk$/.test(a) && !/"done":true/.test(out.getContent().slice(0, 200));
+    if (!readOnly && !midChunk) bust_();
+  } catch (err) { bust_(); }
+  return out;
+}
+function post_(e) {
   try {
     const b = JSON.parse(e.postData.contents || '{}');
     if (b.action === 'upload') return json_({ ok: true, item: upload_(b) });
@@ -357,7 +403,7 @@ function claude_(content, maxTokens, model) {
 // 브리핑 원본은 GitHub(data/daily-briefing.json). 관리자 수정본은 시트 'briefing'에 날짜별 1행으로 보관하고 보드는 수정본을 우선 표시.
 const BRIEF_COLS = ['date', 'summary', 'market', 'business', 'editedAt', 'log'];
 function briefSheet_() {
-  const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  const ss = ss_();
   let sh = ss.getSheetByName('briefing');
   if (!sh) { sh = ss.insertSheet('briefing'); sh.appendRow(BRIEF_COLS); sh.setFrozenRows(1); }
   return sh;
@@ -506,7 +552,7 @@ function gongoFor_(p, type) {
 // ---------------- 관리자: 관심 없는 공공택지 공고 제외 ----------------
 // 건별 제외(시트 gongo_hide: id·title·ts)와 제외 키워드(속성 GONGO_KW). 보드 표시·보고서·일일 브리핑에 모두 적용.
 function gongoHideSheet_() {
-  const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  const ss = ss_();
   let sh = ss.getSheetByName('gongo_hide');
   if (!sh) { sh = ss.insertSheet('gongo_hide'); sh.appendRow(['id', 'title', 'ts']); sh.setFrozenRows(1); }
   return sh;
@@ -560,7 +606,7 @@ function setMolitRules_(b) {
 
 // ---------------- 정기회의 자료 (비공개 보관 · 패스워드 다운로드) ----------------
 function meetingSheet_() {
-  const ss = SpreadsheetApp.openById(prop_('SHEET_ID'));
+  const ss = ss_();
   let sh = ss.getSheetByName(CFG.MEETINGS);
   if (!sh) { sh = ss.insertSheet(CFG.MEETINGS); sh.appendRow(CFG.MEETING_COLS); sh.setFrozenRows(1); }
   return sh;
@@ -647,8 +693,11 @@ function meetAuth_(b) {
 /** 토큰 확인 후 파일의 [start, start+len) 구간을 base64로 돌려줍니다. */
 function meetGet_(b) {
   if (!b.token || !CacheService.getScriptCache().get('dl_' + b.token)) throw new Error('패스워드 확인이 만료되었습니다. 다시 입력해 주세요.');
-  const r = meetingRows_().find(x => x.id === b.id);
-  if (!r) throw new Error('자료를 찾을 수 없습니다.');
+  const r = JSON.parse(cached_('meet_' + String(b.id).slice(0, 60), () => {
+    const x = meetingRows_().find(m => m.id === b.id);
+    if (!x) throw new Error('자료를 찾을 수 없습니다.');
+    return { size: x.size, fileId: x.fileId, fileName: x.fileName, mime: x.mime };
+  }));
   const size = Number(r.size), start = Number(b.start) || 0, end = Math.min(size, start + CFG.CHUNK) - 1;
   const res = UrlFetchApp.fetch(`https://www.googleapis.com/drive/v3/files/${r.fileId}?alt=media&supportsAllDrives=true`, {
     muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken(), Range: `bytes=${start}-${end}` }
@@ -686,6 +735,7 @@ function molitJob() {
   const today = fmt_(now, 'yyyy-MM-dd');
   st.todayAdded = (prev.lastRun && prev.lastRun.slice(0, 10) === today ? (prev.todayAdded || 0) : 0) + st.added;
   setProp_('MOLIT_STATUS', JSON.stringify(st));
+  bust_(); try { home_(); } catch (e) { console.error(e); } // 새 내용으로 캐시 미리 채움
   Logger.log(JSON.stringify(st));
 }
 
@@ -815,7 +865,7 @@ function eveningJob() {
       if (d.getDay() === 5) makeReport_('weekly', d);
       if (isLastWeekdayOfMonth_(d)) makeReport_('monthly', d);
     }
-  } finally { scheduleNext_(); }
+  } finally { scheduleNext_(); bust_(); try { home_(); } catch (e) { console.error(e); } }
 }
 
 /** 수동 실행용: 오늘 일간 보고서를 지금 만들어 봅니다. 결과는 보드 '보고서' 탭과 실행 로그에서 확인합니다. */
