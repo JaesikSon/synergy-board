@@ -29,7 +29,55 @@
     return window.DOMPurify ? window.DOMPurify.sanitize(html) : html.replace(/<script[\s\S]*?<\/script>/gi, "");
   }
 
+  // ---------- 빠른 조회 ----------
+  // 첫 화면에 필요한 것을 서버에서 한 번(home)에 받고, 직전 내용을 이 브라우저에 보관했다가 먼저 보여 줍니다.
+  const HOME_KEY = "sb_home1", HOME_FRESH = 60e3, HOME_STALE = 3 * 86400e3;
+  let homeP = null, homeAt = 0;
+  const reportCache = new Map();
+  function getHome() {
+    if (homeP && Date.now() - homeAt < HOME_FRESH) return homeP;
+    const pre = window.__home; window.__home = null; // index.html 머리에서 미리 시작한 요청
+    homeAt = Date.now();
+    const p = (pre || rawGet({ action: "home" })).then(j => {
+      if (!j || !j.ok || !j.list) throw new Error("NO_HOME");
+      if (homeP === p) store(HOME_KEY, JSON.stringify({ at: Date.now(), j }));
+      return j;
+    });
+    homeP = p; p.catch(() => { if (homeP === p) homeP = null; });
+    return p;
+  }
+  function dropHome() { homeP = null; window.__home = null; store(HOME_KEY, null); }
+  function pickHome(j, q) {
+    if (!j) return null;
+    if (q.action === "list") {
+      const n = Number(q.days) || 7; if (n > 31) return null;
+      const d = new Date(); d.setDate(d.getDate() - (n - 1)); const from = ymd(d);
+      return { items: j.list.items.filter(i => i.date >= from) };
+    }
+    if (q.action === "report") return j.report && j.report.report.id === q.id ? j.report : null;
+    return ["auto", "reports", "meetings", "briefing", "gongoHide", "rules"].includes(q.action) ? j[q.action] : null;
+  }
+  function staleGet(q) {
+    try { const c = JSON.parse(store(HOME_KEY) || "null"); return c && Date.now() - c.at < HOME_STALE ? pickHome(c.j, q) : null; } catch (e) { return null; }
+  }
+  // 직전 내용을 즉시 그리고, 최신 내용이 다르면 다시 그립니다.
+  async function swr(q, render) {
+    const old = staleGet(q); let shown = null;
+    if (old) { try { render(old); shown = JSON.stringify(old); } catch (e) { shown = null; } }
+    let now;
+    try { now = await apiGet(q); } catch (e) { if (shown) { toast("최신 내용을 불러오지 못해 직전 내용을 표시합니다."); return; } throw e; }
+    if (JSON.stringify(now) !== shown) render(now);
+  }
   async function apiGet(params) {
+    if (!API) throw new Error("NO_API");
+    if (params.action === "report" && reportCache.has(params.id)) return reportCache.get(params.id);
+    let r = null;
+    if (!(params.action === "list" && Number(params.days) > 31)) { try { r = pickHome(await getHome(), params); } catch (e) { } }
+    if (!r) r = await rawGet(params);
+    if (params.action === "report") reportCache.set(params.id, r);
+    return r;
+  }
+  async function rawGet(params) {
     if (!API) throw new Error("NO_API");
     const qs = new URLSearchParams(params).toString();
     const r = await fetch(API + "?" + qs, { redirect: "follow" });
@@ -42,6 +90,8 @@
     const r = await fetch(API, { method: "POST", body: JSON.stringify(body), redirect: "follow" });
     const j = await r.json();
     if (!j.ok) throw new Error(j.error || "요청 실패");
+    const a = body.action || "";
+    if (!/^(meetGet|meetAuth|adminAuth|itemInit|meetInit)$/.test(a) && !(/Chunk$/.test(a) && !j.done)) dropHome();
     return j;
   }
 
@@ -166,27 +216,33 @@
     } catch (e) { autoSubText = ""; const sub = $("#auto-sub"); if (sub) sub.textContent = ""; }
   }
   async function loadToday() {
-    let items = [];
-    try { periodItems = (await apiGet({ action: "list", days: 31 })).items || []; }
-    catch (e) { periodItems = []; if (e.message !== "NO_API") toast("현황을 불러오지 못했습니다."); }
+    loadAutoStatus(); loadLatestReport();
+    try { await swr({ action: "list", days: 31 }, d => { periodItems = d.items || []; renderToday(); }); }
+    catch (e) { periodItems = []; renderToday(); if (e.message !== "NO_API") toast("현황을 불러오지 못했습니다."); }
+  }
+  function renderToday() {
     const today = ymd(new Date());
-    items = periodItems.filter(i => i.date === today);
+    const items = periodItems.filter(i => i.date === today);
     const human = items.filter(i => !i.auto);
     const sc = $("#today-stats"); sc.replaceChildren();
     [[items.length, "오늘 등록"], [human.filter(i => i.category === "biz").length, "사업정보"],
      [human.filter(i => i.category === "policy").length, "시장·정책"], [items.filter(i => i.auto).length, "자동수집", "auto"]]
       .forEach(([n, l, c]) => sc.append(el("div", { class: "stat" + (c ? " " + c : "") }, el("div", { class: "n" }, String(n)), el("div", { class: "l" }, l))));
     renderStatus();
-    loadAutoStatus();
     renderItems($("#today-items"), items, API ? "오늘 올라온 자료가 아직 없습니다." : "보드 저장소 연결 후 표시됩니다.");
+  }
+  async function loadLatestReport() {
     const lr = $("#latest-report");
+    const show = r => { lr.classList.remove("muted"); lr.innerHTML = md(r.report.markdown); };
     try {
+      const old = (staleGet({ action: "reports" }) || {}).reports || [];
+      const oldR = old.length ? staleGet({ action: "report", id: old[0].id }) : null;
+      if (oldR) show(oldR);
       const reps = (await apiGet({ action: "reports" })).reports || [];
       if (!reps.length) { lr.textContent = "아직 만들어진 보고서가 없습니다."; return; }
-      const r = await apiGet({ action: "report", id: reps[0].id });
-      lr.classList.remove("muted");
-      lr.innerHTML = md(r.report.markdown);
-    } catch (e) { lr.textContent = API ? "보고서를 불러오지 못했습니다." : "보드 저장소 연결 후 표시됩니다."; }
+      if (oldR && reps[0].id === old[0].id) return;
+      show(await apiGet({ action: "report", id: reps[0].id }));
+    } catch (e) { if (lr.classList.contains("muted")) lr.textContent = API ? "보고서를 불러오지 못했습니다." : "보드 저장소 연결 후 표시됩니다."; }
   }
 
   // ---------- 올리기 ----------
@@ -261,9 +317,9 @@
   async function loadItems() {
     const box = $("#items-list");
     box.replaceChildren(el("div", { class: "empty" }, "불러오는 중…"));
-    try { allItems = (await apiGet({ action: "list", days: $("#f-days").value })).items || []; }
-    catch (e) { allItems = []; box.replaceChildren(el("div", { class: "empty" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); return; }
-    filterItems();
+    const days = $("#f-days").value;
+    try { await swr({ action: "list", days }, d => { if ($("#f-days").value !== days) return; allItems = d.items || []; filterItems(); }); }
+    catch (e) { allItems = []; box.replaceChildren(el("div", { class: "empty" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); }
   }
   function filterItems() {
     const co = $("#f-company").value, cat = $("#f-cat").value, q = $("#f-q").value.trim().toLowerCase();
@@ -277,10 +333,15 @@
   async function loadReports() {
     const ul = $("#report-list");
     ul.replaceChildren(el("li", { class: "muted" }, "불러오는 중…"));
-    try { reports = (await apiGet({ action: "reports" })).reports || []; }
-    catch (e) { ul.replaceChildren(el("li", { class: "muted" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); return; }
-    renderReportList();
-    if (reports.length) openReport(reports[0].id);
+    let opened = null;
+    try {
+      await swr({ action: "reports" }, d => {
+        const wasFirst = !opened || !$("#report-list li.on") || $("#report-list li.on").dataset.id === opened;
+        reports = d.reports || []; renderReportList();
+        if (reports.length && wasFirst && reports[0].id !== opened) { opened = reports[0].id; openReport(opened); }
+      });
+    }
+    catch (e) { ul.replaceChildren(el("li", { class: "muted" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); }
   }
   const typeName = { daily: "일간", weekly: "주간", monthly: "월간" };
   function renderReportList() {
@@ -290,14 +351,17 @@
     list.forEach(r => ul.append(el("li", { "data-id": r.id, onclick: () => openReport(r.id) },
       el("span", { class: "badge biz" }, typeName[r.type] || r.type), el("span", null, r.period))));
   }
+  let openId = null;
   async function openReport(id) {
+    openId = id;
     $$("#report-list li").forEach(li => li.classList.toggle("on", li.dataset.id === id));
-    const v = $("#report-view"); v.textContent = "불러오는 중…"; v.classList.add("muted");
-    try {
-      const r = (await apiGet({ action: "report", id })).report;
-      $("#report-title").textContent = `${typeName[r.type] || ""} 보고서 · ${r.period}`;
-      v.classList.remove("muted"); v.innerHTML = md(r.markdown);
-    } catch (e) { v.textContent = "보고서를 불러오지 못했습니다."; }
+    const v = $("#report-view");
+    const show = r => { if (openId !== id) return; $("#report-title").textContent = `${typeName[r.type] || ""} 보고서 · ${r.period}`; v.classList.remove("muted"); v.innerHTML = md(r.markdown); };
+    const old = staleGet({ action: "report", id }); // 보고서는 만들어진 뒤 바뀌지 않으므로 보관본을 그대로 사용
+    if (old) { show(old.report); return; }
+    v.textContent = "불러오는 중…"; v.classList.add("muted");
+    try { show((await apiGet({ action: "report", id })).report); }
+    catch (e) { if (openId === id) v.textContent = "보고서를 불러오지 못했습니다."; }
   }
   function initReports() {
     $$("#rep-filter button").forEach(b => b.addEventListener("click", () => {
@@ -591,9 +655,11 @@
   async function loadMeetings() {
     const box = $("#meet-list");
     box.replaceChildren(el("div", { class: "empty" }, "불러오는 중…"));
-    let data;
-    try { data = await apiGet({ action: "meetings" }); }
-    catch (e) { box.replaceChildren(el("div", { class: "empty" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); return; }
+    try { await swr({ action: "meetings" }, renderMeetings); }
+    catch (e) { box.replaceChildren(el("div", { class: "empty" }, e.message === "NO_API" ? "보드 저장소 연결 후 표시됩니다." : "목록을 불러오지 못했습니다.")); }
+  }
+  function renderMeetings(data) {
+    const box = $("#meet-list");
     $("#lock-note").textContent = data.protected ? "🔒 내려받기는 패스워드 필요" : "패스워드 미설정";
     const list = data.meetings || [];
     box.replaceChildren();
@@ -653,19 +719,41 @@
     let token = await getToken(m.fileName, false); if (!token) return;
     const label = btn.textContent; btn.disabled = true;
     try {
-      const parts = []; let start = 0, size = m.size, mime = "application/octet-stream";
-      while (start < size) {
-        btn.textContent = `${Math.round(start / size * 100)}%`;
-        let r;
-        try { r = await apiPost({ action: "meetGet", token, id: m.id, start }); }
-        catch (e) {
-          if (/만료|확인/.test(e.message)) { try { sessionStorage.removeItem("sb_dl"); } catch (x) { } token = await getToken(m.fileName, true); if (!token) return; continue; }
-          throw e;
+      // 첫 조각으로 패스워드를 확인한 뒤, 나머지는 4개씩 동시에 받습니다.
+      let mime = "application/octet-stream", got = 0;
+      const get = async start => {
+        for (let tries = 0; ; ) {
+          try {
+            const r = await apiPost({ action: "meetGet", token, id: m.id, start });
+            const bin = atob(r.b64), u8 = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+            got += u8.length; btn.textContent = `${Math.min(99, Math.round(got / r.size * 100))}%`;
+            return { u8, r };
+          } catch (e) {
+            if (/만료|확인/.test(e.message)) throw e;
+            if (++tries >= 3) throw e;
+            await new Promise(z => setTimeout(z, 1200 * tries));
+          }
         }
-        const bin = atob(r.b64); const u8 = new Uint8Array(bin.length);
-        for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
-        parts.push(u8); size = r.size; mime = r.mime || mime; start = r.end + 1;
+      };
+      btn.textContent = "0%";
+      let first;
+      while (!first) {
+        try { first = await get(0); }
+        catch (e) {
+          if (!/만료|확인/.test(e.message)) throw e;
+          try { sessionStorage.removeItem("sb_dl"); } catch (x) { }
+          token = await getToken(m.fileName, true); if (!token) return;
+        }
       }
+      mime = first.r.mime || mime;
+      const step = first.r.end + 1, size = first.r.size, parts = [first.u8], starts = [];
+      for (let p = step; p < size; p += step) starts.push(p);
+      let next = 0;
+      await Promise.all(Array.from({ length: Math.min(4, starts.length) }, async () => {
+        while (next < starts.length) { const k = next++; parts[k + 1] = (await get(starts[k])).u8; }
+      }));
+      if (parts.reduce((n, p) => n + p.length, 0) !== size) throw new Error("파일이 완전히 받아지지 않았습니다. 다시 시도해 주세요.");
       const url = URL.createObjectURL(new Blob(parts, { type: mime }));
       const a = el("a", { href: url, download: m.fileName }); document.body.append(a); a.click(); a.remove();
       // 자동 저장이 막히는 브라우저 대비: 직접 누르는 저장 링크를 함께 띄움(10분 유지)
@@ -734,7 +822,7 @@
     period = b.dataset.p; $$("#period-btns button").forEach(x => x.classList.toggle("on", x === b)); renderStatus();
   }));
   // 일일 브리핑(briefing.js)에서 쓰는 공용 함수
-  window.SB = { apiGet, adminCall, toast, isAdmin: () => document.body.classList.contains("admin") };
+  window.SB = { apiGet, staleGet, adminCall, toast, isAdmin: () => document.body.classList.contains("admin") };
   initUpload(); initFilters(); initReports(); initPicker(); initMeetings(); initAdmin();
   // 카카오톡 등 앱 안 브라우저는 파일 저장이 막힘 → 카카오톡이면 외부 브라우저로 다시 열기, 그 밖의 인앱 브라우저는 안내
   (function () {

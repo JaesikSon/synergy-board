@@ -183,11 +183,14 @@
       console.warn("Daily briefing unavailable:", error);
       return;
     }
+    const old = SB().staleGet && SB().staleGet({ action: "briefing" });
+    if (old) { edit = old.edit; rules = old.rules || []; }
     render();
     try {
       const j = await SB().apiGet({ action: "briefing", date: data.date });
+      const same = old && JSON.stringify([old.edit, old.rules]) === JSON.stringify([j.edit, j.rules]);
       edit = j.edit; rules = j.rules || [];
-      if (!editing) render();
+      if (!editing && !same) render();
     } catch (e) { /* 수정본을 못 불러와도 원본은 보임 */ }
   }
   document.addEventListener("sb-admin", () => { if (data) { if (!SB().isAdmin()) editing = false; render(); } });

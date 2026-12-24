@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>시너지협의체 정보공유 보드</title>
+<link rel="preconnect" href="https://script.google.com" crossorigin>
+<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin>
+<script src="config.js?v=7"></script>
+<script>/* 화면을 그리는 동안 서버 조회를 먼저 시작 */
+try{window.__home=fetch(window.BOARD_CONFIG.APPS_SCRIPT_URL+"?action=home").then(function(r){return r.json()});window.__home.catch(function(){})}catch(e){}</script>
 <link rel="stylesheet" href="https://hangeul.pstatic.net/hangeul_static/css/nanum-barun-gothic.css">
 <link rel="stylesheet" href="style.css?v=17">
 </head>
@@ -229,8 +234,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-<script src="config.js?v=6"></script>
-<script src="app.js?v=22"></script>
-<script src="briefing.js?v=8"></script>
+<script src="app.js?v=23"></script>
+<script src="briefing.js?v=9"></script>
 </body>
 </html>
